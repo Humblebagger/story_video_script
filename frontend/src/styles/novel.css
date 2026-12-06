@@ -508,3 +508,17 @@
   .vbar .vchip { flex: none; min-height: 44px; min-width: 44px; }
   .vbar > [data-slot="button"] { flex: none; min-height: 44px; }
 }
+/* 偏好面板（「我的偏好」弹窗与「剧情与记忆」页共用） */
+.memory__group[data-tone="sand"] { --group-ink: var(--content-sand); --group-soft: var(--content-sand-soft); }
+.pref { display: flex; flex-direction: column; gap: 14px; }
+.pref__acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pref__source { font-size: 12px; color: var(--ui-muted-foreground); }
+.pref__suggest {
+  display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 12px;
+  border: 1px solid color-mix(in oklab, var(--content-sand) 22%, var(--border));
+  background: color-mix(in oklab, var(--content-sand-soft) 55%, var(--card));
+  font-size: 13px; line-height: 1.7;
+}
+.pref__suggest-video { color: var(--ui-muted-foreground); }
+.pref__about { font-size: 12px; line-height: 1.75; color: var(--ui-muted-foreground); }
+.pref__about summary { cursor: pointer; }

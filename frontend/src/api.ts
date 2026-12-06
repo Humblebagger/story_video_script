@@ -14,7 +14,7 @@ import type {
   FilmSession, FilmSettings, FilmTask, FreePatch, StyleImageMeta, ComposePreview, VoicesInfo,
   VerificationReport, VersionRecord,
   AdminService,
-  AssistantEvent, AssistantMsg, AssistantTask, AssistantWhere,
+  AssistantEvent, AssistantMsg, AssistantTask, AssistantWhere, PreferenceState,
 } from './types'
 
 /** 带结构化 detail 的接口错误。
@@ -270,6 +270,36 @@ export function updateConstraint(nid: string, kid: string,
 export function deleteConstraint(nid: string, kid: string) {
   return req<{ deleted: string }>(`${novelPath(nid)}/memory/constraints/${enc(kid)}`,
                                   { method: 'DELETE' })
+}
+
+/* ---------- 偏好记忆：nid 不传是用户层（跨作品），传了是这部作品的镜头偏好 ---------- */
+
+const prefPath = (nid?: string) => (nid ? `${novelPath(nid)}/preference` : '/me/preference')
+/** 请求体都带界面语言：整理出的偏好文字跟随它 */
+const withLang = (body: Record<string, unknown> = {}) => ({ ...body, lang: currentLocale() })
+
+export function getPreference(nid?: string): Promise<PreferenceState> {
+  return req(`${prefPath(nid)}?lang=${currentLocale()}`)
+}
+
+export function putPreference(nid: string | undefined, text: { script: string; video?: string }): Promise<PreferenceState> {
+  return req(prefPath(nid), jsonBody('PUT', withLang(text)))
+}
+
+export function setPreferenceEnabled(nid: string | undefined, enabled: boolean): Promise<PreferenceState> {
+  return req(prefPath(nid), jsonBody('PATCH', withLang({ enabled })))
+}
+
+export function acceptPreference(nid?: string): Promise<PreferenceState> {
+  return req(`${prefPath(nid)}/suggestion/accept`, jsonPost(withLang()))
+}
+
+export function dismissPreference(nid?: string): Promise<PreferenceState> {
+  return req(`${prefPath(nid)}/suggestion/dismiss`, jsonPost(withLang()))
+}
+
+export function clearPreference(nid?: string): Promise<PreferenceState> {
+  return req(`${prefPath(nid)}/clear`, jsonPost(withLang()))
 }
 
 /* ---------- 渲染任务包 ---------- */

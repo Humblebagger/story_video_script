@@ -1,0 +1,215 @@
+/** 偏好面板：用户层与作品层共用。读取、手改保存（带 lang）、开关、建议的采纳与忽略、清空要二次确认、进度与「线索还不够」、
+ *  整理失败的提示、保存被内容检查拦下、英文界面。用桩后端代替偏好接口。跑法：npm test */
+import { Window } from 'happy-dom'
+
+const win = new Window({ url: 'http://localhost:5173' })
+const g = globalThis as Record<string, unknown>
+for (const k of ['window', 'document', 'navigator', 'location', 'HTMLElement',
+                 'Element', 'Node', 'Event', 'CustomEvent', 'KeyboardEvent', 'getComputedStyle',
+                 'localStorage', 'sessionStorage', 'PointerEvent', 'MouseEvent', 'matchMedia', 'ResizeObserver',
+                 'DOMRect', 'MutationObserver']) {
+  Object.defineProperty(g, k, {
+    value: (win as unknown as Record<string, unknown>)[k], writable: true, configurable: true,
+  })
+}
+g.IS_REACT_ACT_ENVIRONMENT = true
+g.requestAnimationFrame = (cb: (t: number) => void) => setTimeout(() => cb(performance.now()), 16) as unknown as number
+g.cancelAnimationFrame = (id: number) => clearTimeout(id)
+
+type Pref = Record<string, unknown>
+const AT = '2026-12-05T00:00:00+00:00'
+const base = (over: Pref = {}): Pref => ({
+  enabled: true, gen_count: 12, next_at: 30, script: '整体偏好慢节奏', source: 'auto', suggestion: null,
+  updated_at: null, last_error: null, last_error_msg: null, lang: 'zh', signals: 2, enough: false, ...over })
+let me = base()
+let novel = base({ gen_count: 37, next_at: 100, script: '多用近景', video: '冷色调，慢推' })
+const calls: { method: string; path: string; body: Pref | null }[] = []
+const mode = { blockSave: false, down: false }
+g.fetch = async (url: string, init?: { method?: string; body?: string }) => {
+  const path = String(url).replace(/^\/api/, '')
+  const method = init?.method ?? 'GET'
+  const body = init?.body ? JSON.parse(init.body) as Pref : null
+  calls.push({ method, path, body })
+  const json = (data: unknown) => ({ ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(data)),
+                                     text: async () => JSON.stringify(data) })
+  const err = (status: number, detail: unknown) => ({
+    ok: false, status, text: async () => JSON.stringify({ detail }), json: async () => ({ detail }) })
+  const isNovel = path.startsWith('/novels/n1/preference')
+  if (!isNovel && !path.startsWith('/me/preference')) throw new Error(`桩后端未实现的路径: ${method} ${path}`)
+  if (mode.down) return err(503, { code: 'preference.storage_failed', params: {}, message: '偏好暂时无法读写，请稍后再试' })
+  const rest = path.replace(/^\/novels\/n1\/preference|^\/me\/preference/, '').replace(/\?.*$/, '')
+  const get = () => (isNovel ? novel : me)
+  const set = (p: Pref) => { if (isNovel) novel = { ...novel, ...p }; else me = { ...me, ...p } }
+  const both = (script: unknown, video: unknown) => ({ script, ...(isNovel ? { video } : {}) })
+  if (rest === '' && method === 'GET') return json(get())
+  if (rest === '' && method === 'PUT') {
+    if (mode.blockSave) {
+      return err(422, { code: 'safety.blocked', params: { category: { t: 'ref', code: 'safety.category.sexual' } },
+                        message: '内容不符合使用规范，已拒绝生成（类别：色情）', ref: 'AB12CD34' })
+    }
+    set({ ...both(body!.script, body!.video), source: 'manual', suggestion: null })
+    return json(get())
+  }
+  if (rest === '' && method === 'PATCH') { set({ enabled: body!.enabled }); return json(get()) }
+  if (rest === '/suggestion/accept' && method === 'POST') {
+    const s = get().suggestion as Pref
+    set({ ...both(s.script, s.video), source: 'auto', suggestion: null })
+    return json(get())
+  }
+  if (rest === '/suggestion/dismiss' && method === 'POST') { set({ suggestion: null }); return json(get()) }
+  if (rest === '/clear' && method === 'POST') {
+    set({ ...both('', ''), gen_count: 0, next_at: isNovel ? 100 : 30, suggestion: null, source: 'auto' })
+    return json(get())
+  }
+  throw new Error(`桩后端未实现的路径: ${method} ${path}`)
+}
+
+const { act } = await import('react')
+const { createRoot } = await import('react-dom/client')
+import type { ReactNode } from 'react'
+const { I18nProvider } = await import('../src/i18n/index')
+const { zh } = await import('../src/i18n/zh')
+const { notice } = await import('../src/lib/notice')
+const { PreferencePanel } = await import('../src/components/preference/PreferencePanel')
+
+const must = (cond: boolean, msg: string) => { if (!cond) throw new Error('✗ ' + msg) }
+const container = win.document.createElement('div')
+win.document.body.appendChild(container)
+let root = createRoot(container as unknown as HTMLElement)
+const settle = async (ms = 30) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)) }) }
+const text = () => container.textContent ?? ''
+const byId = (id: string) => container.querySelector(`[data-testid="${id}"]`)
+const inDoc = (id: string) => win.document.querySelector(`[data-testid="${id}"]`)
+const area = (id: string) => byId(id) as unknown as HTMLTextAreaElement
+const click = async (el: unknown) => {
+  await act(async () => {
+    (el as EventTarget).dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true }) as unknown as Event)
+  })
+  await settle()
+}
+const typeIn = async (el: unknown, value: string) => {
+  await act(async () => {
+    const ta = el as HTMLTextAreaElement
+    Object.getOwnPropertyDescriptor(win.HTMLTextAreaElement.prototype, 'value')!.set!.call(ta, value)
+    ta.dispatchEvent(new win.Event('input', { bubbles: true }) as unknown as Event)
+  })
+}
+const mount = async (node: ReactNode, locale: 'zh' | 'en' = 'zh') => {
+  await act(async () => { root.unmount() })
+  root = createRoot(container as unknown as HTMLElement)
+  await act(async () => { root.render(<I18nProvider initial={locale}>{node}</I18nProvider>) })
+  await settle()
+}
+const last = () => calls[calls.length - 1]
+
+// 1. 用户层：读取带 lang；只有一个文字框；进度；没改动不能保存；收集说明；保存带 lang、不带 video
+{
+  await mount(<PreferencePanel />)
+  must(calls[0].method === 'GET' && calls[0].path === '/me/preference?lang=zh', `读取，实为 ${calls[0].method} ${calls[0].path}`)
+  must(!!byId('pref-user') && area('pref-script').value === '整体偏好慢节奏' && !byId('pref-video'), '用户层只有转换用文字')
+  must(byId('pref-progress')!.textContent === '已生成 12 次，下次整理于 30 次', `进度，实为 ${byId('pref-progress')!.textContent}`)
+  must((byId('pref-save') as unknown as HTMLButtonElement).disabled, '没改动时保存不可点')
+  must(text().includes('收集了什么') && text().includes('最多 200 字') && text().includes('自动整理'), '收集说明与来源')
+  await typeIn(area('pref-script'), '多用远景')
+  must(!(byId('pref-save') as unknown as HTMLButtonElement).disabled, '改了就能保存')
+  await click(byId('pref-save'))
+  must(last().method === 'PUT' && last().path === '/me/preference', `保存，实为 ${last().method} ${last().path}`)
+  must(last().body!.script === '多用远景' && last().body!.lang === 'zh' && !('video' in last().body!), '请求体带 lang、不带 video')
+  must(text().includes('手动填写') && notice.log[notice.log.length - 1].kind === 'ok', '保存后来源变成手动填写')
+  console.log('1. 用户层读取与保存 ✓')
+}
+
+// 2. 开关
+{
+  const box = byId('pref-enabled') as unknown as HTMLInputElement
+  must(box.checked, '缺省开着')
+  await act(async () => { box.click() })
+  await settle()
+  must(last().method === 'PATCH' && last().body!.enabled === false && last().body!.lang === 'zh', '关掉')
+  must(!(byId('pref-enabled') as unknown as HTMLInputElement).checked, '界面跟着变')
+  console.log('2. 开关 ✓')
+}
+
+// 3. 建议卡：采纳覆盖正文；忽略只收起卡片
+{
+  me = base({ script: '手写的', source: 'manual', suggestion: { script: '建议：多用推镜', at: AT } })
+  await mount(<PreferencePanel />)
+  must(byId('pref-suggestion')!.textContent!.includes('建议：多用推镜'), '建议卡')
+  await click(byId('pref-accept'))
+  must(last().path === '/me/preference/suggestion/accept' && last().method === 'POST', '采纳')
+  must(area('pref-script').value === '建议：多用推镜' && !byId('pref-suggestion'), '采纳后正文换成建议、卡片收起')
+  me = base({ script: '手写的', source: 'manual', suggestion: { script: '另一条建议', at: AT } })
+  await mount(<PreferencePanel />)
+  await click(byId('pref-dismiss'))
+  must(last().path === '/me/preference/suggestion/dismiss', '忽略')
+  must(area('pref-script').value === '手写的' && !byId('pref-suggestion'), '忽略不动正文')
+  console.log('3. 建议 ✓')
+}
+
+// 4. 清空要二次确认：取消不发请求；确认后发
+{
+  await click(byId('pref-clear'))
+  must(!!inDoc('confirm-dialog') && last().path !== '/me/preference/clear', '先出确认框')
+  await click(inDoc('confirm-cancel'))
+  must(last().path !== '/me/preference/clear', '取消不发请求')
+  await click(byId('pref-clear'))
+  await click(inDoc('confirm-ok'))
+  must(last().path === '/me/preference/clear' && last().method === 'POST', '确认后清空')
+  must(area('pref-script').value === '' && byId('pref-progress')!.textContent === '已生成 0 次，下次整理于 30 次', '清空后的界面')
+  console.log('4. 清空 ✓')
+}
+
+// 5. 作品层：两段文字；进度写成 N/M；保存带两段
+{
+  await mount(<PreferencePanel nid="n1" />)
+  must(last().path === '/novels/n1/preference?lang=zh', `读取，实为 ${last().path}`)
+  must(!!byId('pref-novel') && area('pref-script').value === '多用近景' && area('pref-video').value === '冷色调，慢推', '两段文字')
+  must(byId('pref-progress')!.textContent === '已生成 37/100', `进度，实为 ${byId('pref-progress')!.textContent}`)
+  await typeIn(area('pref-video'), '暖色调')
+  await click(byId('pref-save'))
+  must(last().method === 'PUT' && last().body!.script === '多用近景' && last().body!.video === '暖色调', '保存两段')
+  console.log('5. 作品层 ✓')
+}
+
+// 6. 「线索还不够」：到数了但用户动作不足才显示；整理失败按代码显示
+{
+  novel = base({ gen_count: 100, next_at: 100, video: '', enough: false })
+  await mount(<PreferencePanel nid="n1" />)
+  must(byId('pref-progress')!.textContent === '已生成 100/100 · 线索还不够', `到数但不够，实为 ${byId('pref-progress')!.textContent}`)
+  novel = base({ gen_count: 100, next_at: 100, video: '', enough: true })
+  await mount(<PreferencePanel nid="n1" />)
+  must(!text().includes('线索还不够'), '够了不显示')
+  novel = base({ video: '', last_error: 'x', last_error_msg: { code: 'preference.bad_output', params: {} } })
+  await mount(<PreferencePanel nid="n1" />)
+  must(byId('pref-error')!.textContent === zh.srv.preference.bad_output, `整理失败的提示，实为 ${byId('pref-error')?.textContent}`)
+  console.log('6. 进度与失败提示 ✓')
+}
+
+// 7. 保存被内容检查拦下：提示原因，输入的文字还在
+{
+  mode.blockSave = true
+  await typeIn(area('pref-script'), '会被拦的文字')
+  await click(byId('pref-save'))
+  const n = notice.log[notice.log.length - 1]
+  must(n.kind === 'err' && (n.description ?? '').includes('内容不符合使用规范') && (n.description ?? '').includes('AB12CD34'),
+    `拦截提示，实为 ${n.description}`)
+  must(area('pref-script').value === '会被拦的文字', '输入不丢')
+  mode.blockSave = false
+  console.log('7. 保存被拦 ✓')
+}
+
+// 8. 读取失败有兜底；英文界面
+{
+  mode.down = true
+  await mount(<PreferencePanel nid="n1" />)
+  must(!!byId('pref-loading') && text().includes('偏好暂时无法读写'), `读取失败，实为 ${text()}`)
+  mode.down = false
+  novel = base({ gen_count: 37, next_at: 100, video: '' })
+  await mount(<PreferencePanel nid="n1" />, 'en')
+  must(last().path === '/novels/n1/preference?lang=en', '英文界面带 lang=en')
+  must(byId('pref-progress')!.textContent === 'Generated 37/100' && !/[一-鿿]/.test(text().replace('整体偏好慢节奏', '')),
+    `英文文案，实为 ${text()}`)
+  console.log('8. 读取失败与英文 ✓')
+}
+
+console.log('\nALL PASS')

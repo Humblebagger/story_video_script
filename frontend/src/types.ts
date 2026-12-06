@@ -1131,3 +1131,35 @@ export type AssistantEvent =
   | { event: 'done'; data: Record<string, never> }
   | { event: 'error'; data: ServerMsg | { message: string } }
   | { event: 'notice'; data: ServerMsg }
+
+/* ---------- 偏好记忆（/me/preference、/novels/{nid}/preference） ---------- */
+
+export interface PreferenceSuggestion {
+  script: string
+  /** 仅作品层 */
+  video?: string
+  at: string
+}
+
+/** 一层偏好的状态。用户层没有 video。 */
+export interface PreferenceState {
+  enabled: boolean
+  /** 已生成次数与下一次整理的次数 */
+  gen_count: number
+  next_at: number
+  /** 转换用文字（≤300 字） */
+  script: string
+  /** 视频画面短句（≤120 字，仅作品层） */
+  video?: string
+  /** manual：用户手改过，自动整理只出建议 */
+  source: 'auto' | 'manual'
+  suggestion: PreferenceSuggestion | null
+  updated_at: string | null
+  /** 上一次整理失败的原因（成功后清空） */
+  last_error: string | null
+  last_error_msg?: ServerMsg | null
+  lang: 'zh' | 'en'
+  /** 用户动作线索条数，以及是否够整理 */
+  signals: number
+  enough: boolean
+}
