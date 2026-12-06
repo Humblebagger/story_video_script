@@ -86,6 +86,7 @@ MODULES: dict = {
     "safety/gate.py": None,
     "safety/store.py": None,
     "server/preference_store.py": None,
+    "server/preference_jobs.py": None,
 }
 
 
