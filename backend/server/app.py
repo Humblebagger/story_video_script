@@ -107,7 +107,7 @@ from render import voice as render_voice
 from render.providers import base as render_video_base
 from pipeline.manifest import sum_usage
 from server import admin as admin_mod
-from server import audit, auth, error_refs, library, novels, preference_store, pricing, public, store, summary, usage
+from server import audit, auth, error_refs, library, novels, preference_jobs, preference_store, pricing, public, store, summary, usage
 from safety import gate as safety_gate, store as safety_store, text as safety_text
 from server.messages import REPORT_MAX, UserError, compact, lines_of, money, msg, ref, render_zh, to_detail, vendor, with_ref
 # 人读版生产包（Markdown）与机器可读清单共用 render/plan.py 的提示词组装
@@ -781,6 +781,7 @@ def _run_version_job(job: dict, user_id: str, nid: str, cid: str, text: str,
                     "version_id": job["id"]}
             safety_gate.check_sync(text, sctx)                                   # 章节原文
             safety_gate.check_items_sync(_injected_items(params, seed, context), sctx)  # 用户手写的注入文本
+        preference_jobs.bump(user_id, nid)          # 通过内容检查、进入执行：两层偏好的生成计数各 +1（自己吞异常）
         _execute(job, text, params, strict, seed,
                  lambda status, **f: novels.update_version_state(
                      user_id, nid, cid, job["id"], status, **f),
@@ -1202,6 +1203,12 @@ def _render_request(root, s: dict, clip: dict):
         caps=provider.caps(s["model"]), rewrite=provider.rewrite_prompt, style=style)
 
 
+def _render_submitted(root, s: dict, clip: dict) -> None:
+    """出片线程：一段或一个自由节点提交成功、任务号写回之后，两层偏好的生成计数各 +1。"""
+    o = s["owner"]
+    preference_jobs.bump(o["user_id"], o["nid"])
+
+
 def _render_safety(root, s: dict, clip: dict) -> str:
     """出片线程提交前的内容检查：只查缓存与词表；还没有结论的交给 safety 的线程池，本轮等。
     文本用会话里存的提示词（段），或自由节点的正文加它引用的各资产名称（与请求里追加的参考行同一拼法）。
@@ -1233,7 +1240,7 @@ _render_runner = render_runner.Runner(
     _render_request,
     poll_sec=float(os.environ.get("STORYBOARD_RENDER_POLL_SEC", "10")),
     max_parallel=int(os.environ.get("STORYBOARD_RENDER_PARALLEL", "2")),
-    safety_check=_render_safety, safety_forget=safety_gate.forget)
+    safety_check=_render_safety, safety_forget=safety_gate.forget, on_submitted=_render_submitted)
 
 
 @app.on_event("startup")

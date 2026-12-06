@@ -165,6 +165,47 @@ def main() -> int:
     S.set_enabled(uid, nid, True)
     print("5. 助手原话 ✓")
 
+    # 6. 计数：转换通过内容检查、进入执行时两层各 +1；被拦下的不加；首个成功版本的自动采用不记线索
+    from server import preference_jobs as J
+    converted = []
+
+    def fake_convert(text, params, settings=None, log=print, warnings_out=None, seed_assets=None, manifest_out=None,
+                     progress_out=None, on_partial=None, start_numbering=None, novel_context=None, on_event=None):
+        converted.append(novel_context)
+        if manifest_out is not None:
+            manifest_out.update({"verification": {"status": "passed"}})
+        return copy.deepcopy(DOC)
+
+    app_mod.convert_text = fake_convert
+    app_mod._digest_chat = lambda: (_ for _ in ()).throw(LLMError.coded("llm.not_configured"))
+    nid3 = novels.create_novel(uid, "计数用的书")["id"]
+
+    def run(text, title):
+        ch = c.post(f"/novels/{nid3}/chapters", headers=H, json={"title": title, "text": text}).json()
+        r = c.post(f"/novels/{nid3}/chapters/{ch['id']}/versions", headers=H, json={})
+        assert r.status_code == 200, r.text
+        for _ in range(500):
+            if app_mod._jobs[r.json()["job_id"]]["status"] not in ("queued", "running"):
+                break
+            time.sleep(0.02)
+        return app_mod._jobs[r.json()["job_id"]]
+
+    base_user = S.load(uid)["gen_count"]
+    job = run("他推门进屋。", "一")
+    assert job["status"] == "succeeded", job.get("error")
+    assert S.load(uid, nid3)["gen_count"] == 1 and S.load(uid)["gen_count"] == base_user + 1
+    assert not any(r["kind"] in ("version_adopt", "adopted_stats") for r in S.read_signals(uid, nid3))
+    job = run("这一章有禁写内容。", "二")
+    assert job["status"] == "failed" and job["error_msg"]["code"] == "safety.blocked"
+    assert S.load(uid, nid3)["gen_count"] == 1 and S.load(uid)["gen_count"] == base_user + 1, "被内容限制拦下的不算"
+    # 视频提交成功后的回调：两层各 +1；出片线程用的就是它
+    assert app_mod._render_runner.on_submitted is app_mod._render_submitted
+    s2 = render_session.load(root)
+    app_mod._render_submitted(root, s2, s2["clips"][0])
+    assert S.load(uid, nid)["gen_count"] == 1 and S.load(uid)["gen_count"] == base_user + 2
+    assert J.bump is not None
+    print("6. 计数 ✓")
+
     print("\nALL PASS")
     return 0
 

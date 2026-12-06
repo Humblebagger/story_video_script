@@ -35,13 +35,17 @@ class Runner:
     def __init__(self, request_builder, *, poll_sec: float = 10.0, max_parallel: int = 2,
                  retries: int = 3, sleep=time.sleep, clock=time.monotonic,
                  poll_give_up_sec: float = 6 * 3600, download_give_up_sec: float = 20 * 3600,
-                 abandoned_give_up_sec: float = 3600, safety_check=None, safety_forget=None):
+                 abandoned_give_up_sec: float = 3600, safety_check=None, safety_forget=None,
+                 on_submitted=None):
         """request_builder(root, session, item) → (ClipRequest, 实际首帧来源)；item 是剧本段或自由节点。
         分镜改了抛 compose.Stale；自由节点复查不过抛 compose.FreeInvalid。
         safety_check(root, session, item) → "pass" | "wait"；拦截或暂时无法检查时抛带代码的 UserError。
-        它只能做毫秒级的查询（缓存、词表），要调模型的由它自己排到别的线程，这里下一轮再问。"""
+        它只能做毫秒级的查询（缓存、词表），要调模型的由它自己排到别的线程，这里下一轮再问。
+        on_submitted(root, session, item)：一段或一个自由节点提交成功、任务号写回之后调一次（偏好计数用）。
+        它抛的异常只记日志，不影响本轮与并发计数；不在生命周期锁内调。"""
         self.request_builder = request_builder
         self.safety_check = safety_check
+        self.on_submitted = on_submitted
         self.safety_forget = safety_forget   # (检查键) → None：段取消、重新排队或会话移除时作废它的等待登记
         self._checking: dict = {}        # 等内容检查结论的 (用户, 小说, 章节, 版本, 段) → 会话目录
         # 生命周期锁：段的「排队 / 取消迁移 + 作废检查登记」与出片线程的「检查回调 + 写回」互斥。
@@ -480,4 +484,9 @@ class Runner:
         except Exception:
             print(f"[render] 已提交但写回失败，任务 id {tid}（{root} {c['id']}），请到厂商控制台核对")
             raise
+        if self.on_submitted is not None:
+            try:
+                self.on_submitted(root, s, snap)
+            except Exception as e:  # noqa: BLE001  回调出错不能让这一段算作没提交
+                log.warning("%s", _scrub_secrets(f'提交后回调出错 root={root} clip={c["id"]} {type(e).__name__}', provider))  # i18n: internal
         return True
