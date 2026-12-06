@@ -152,6 +152,151 @@ def main() -> int:
     assert S.load(U)["gen_count"] == 11, "fn 抛异常不保存"
     print("7. 并发 ✓")
 
+    # 7. 镜头改动线索：手改一条、只含变化字段；10 分钟内同一字段合并；改回原值等于没改；超时另起一条
+    clock = {"t": 1000.0}
+    S._now = lambda: clock["t"]
+    first = DOC["episodes"][0]["shots"][0]
+    sid, size0, dur0 = first["id"], first["shot_size"], first["duration_sec"]
+
+    def edited(base, **fields):
+        d = copy.deepcopy(base)
+        d["episodes"][0]["shots"][0].update(fields)
+        return d
+
+    d1 = edited(DOC, shot_size="close_up")
+    assert S.record_shot_edits(U, nid, "c1", "v1", DOC, d1) == 1
+    rows = S.read_signals(U, nid)
+    assert len(rows) == 1 and (rows[0]["kind"], rows[0]["source"], rows[0]["shot_id"]) == ("shot_edit", "manual", sid)
+    assert rows[0]["changes"] == {"shot_size": [size0, "close_up"]} and "tool_call_id" not in rows[0]
+    assert (rows[0]["cid"], rows[0]["vid"], rows[0]["ts"]) == ("c1", "v1", 1000.0) and rows[0]["at"]
+    assert S.record_shot_edits(U, nid, "c1", "v1", d1, d1) == 0, "没有变化不记"
+    clock["t"] += 300
+    d2 = edited(d1, shot_size="medium", duration_sec=9)
+    assert S.record_shot_edits(U, nid, "c1", "v1", d1, d2) == 1, "景别并进上一条，时长是新字段另记一条"
+    rows = S.read_signals(U, nid)
+    assert [r["changes"] for r in rows] == [{"shot_size": [size0, "medium"]}, {"duration_sec": [dur0, 9]}], rows
+    clock["t"] += 60
+    d3 = edited(d2, shot_size=size0)
+    assert S.record_shot_edits(U, nid, "c1", "v1", d2, d3) == 0
+    assert [r["changes"] for r in S.read_signals(U, nid)] == [{"duration_sec": [dur0, 9]}], "改回原值：那条去空后删掉"
+    clock["t"] += 601
+    d4 = edited(d3, duration_sec=4)
+    S.record_shot_edits(U, nid, "c1", "v1", d3, d4)
+    assert [r["changes"] for r in S.read_signals(U, nid)] == [{"duration_sec": [dur0, 9]}, {"duration_sec": [9, 4]}]
+    S.record_shot_edits(U, nid, "c1", "v9", d3, d4)
+    assert len(S.read_signals(U, nid)) == 3, "别的版本不合并"
+    print("7. 手改线索与合并 ✓")
+
+    # 8. 助手改带 tool_call_id、不合并；撤销不记，并删去被撤销的那一条
+    d5 = edited(d4, atmosphere="冷雾")
+    assert S.record_shot_edits(U, nid, "c1", "v1", d4, d5, "assistant", "tc1") == 1
+    d6 = edited(d5, atmosphere="暖光")
+    S.record_shot_edits(U, nid, "c1", "v1", d5, d6, "assistant", "tc2")
+    rows = S.read_signals(U, nid)
+    assert [r.get("tool_call_id") for r in rows[-2:]] == ["tc1", "tc2"] and rows[-1]["source"] == "assistant"
+    n = len(rows)
+    assert S.record_shot_edits(U, nid, "c1", "v1", d6, d5, "undo", "tc2") == 0
+    rows = S.read_signals(U, nid)
+    assert len(rows) == n - 1 and all(r.get("tool_call_id") != "tc2" for r in rows)
+    assert S.record_shot_edits(U, nid, "c1", "v1", d5, d4, "undo", "nope") == 0 and len(S.read_signals(U, nid)) == n - 1
+    clock["t"] += 1
+    S.record_shot_edits(U, nid, "c1", "v1", d5, edited(d5, atmosphere="手改的氛围"))
+    last = S.read_signals(U, nid)[-1]
+    assert last["source"] == "manual" and last["changes"] == {"atmosphere": ["冷雾", "手改的氛围"]}, "手改不并进助手的记录"
+    print("8. 助手改与撤销 ✓")
+
+    # 9. 采用、选片、助手原话
+    S.record_adopt(U, nid, "c1", "v2", 3, DOC)
+    a, st = S.read_signals(U, nid)[-2:]
+    assert (a["kind"], a["vid"], a["versions"]) == ("version_adopt", "v2", 3)
+    assert st["kind"] == "adopted_stats" and st["shots"] == sum(len(e["shots"]) for e in DOC["episodes"]) and st["shot_size"]
+    ok = {"state": "succeeded"}
+    item = {"id": "E01-C01", "chosen": 2,
+            "attempts": [ok, {"state": "failed"}, ok, {"state": "cancelled"}, {**ok, "free_id": "F01"}]}
+    S.record_take(U, nid, "c1", "v1", item)
+    t = S.read_signals(U, nid)[-1]
+    assert (t["kind"], t["item_id"], t["takes"], t["picked"]) == ("take_chosen", "E01-C01", 2, 2), t
+    n = len(S.read_signals(U, nid))
+    S.record_take(U, nid, "c1", "v1", {**item, "attempts": [ok, {"state": "failed"}], "chosen": 0})   # 只有一次成功
+    S.record_take(U, nid, "c1", "v1", {**item, "chosen": 4})                                           # 选的是自由节点交付来的副本
+    assert len(S.read_signals(U, nid)) == n
+    S.record_ask(U, nid, "  多用近景" + "啊" * 300)
+    q = S.read_signals(U, nid)[-1]
+    assert q["kind"] == "assistant_ask" and len(q["text"]) == 200 and q["text"].startswith("多用近景")
+    S.set_enabled(U, None, False)
+    S.set_enabled(U, nid, False)
+    n = len(S.read_signals(U, nid))
+    S.record_ask(U, nid, "两层都关了")
+    assert len(S.read_signals(U, nid)) == n, "两层都关闭时不记原话"
+    S.set_enabled(U, nid, True)
+    S.record_ask(U, nid, "开着一层就记")
+    assert len(S.read_signals(U, nid)) == n + 1
+    S.set_enabled(U, None, True)
+    v = S.view(U, nid)
+    assert v["signals"] == P.user_actions(S.read_signals(U, nid)) >= 5 and v["enough"]
+    print("9. 采用、选片、助手原话 ✓")
+
+    # 10. 用户层线索与两种清空
+    nid2 = novels.create_novel(U, "第二本")["id"]
+    S.record_ask(U, nid2, "第二本里说的话")
+    us = S.user_signals(U)
+    assert {r["nid"] for r in us} == {nid, nid2} and [r["ts"] for r in us] == sorted(r["ts"] for r in us)
+    assert S.view(U)["signals"] == P.user_actions(us)
+    S.update(U, nid, lambda s: s.update(gen_count=137, next_at=200, last_error_at_count=130,
+                                        suggestion={"script": "s", "video": "", "at": "x"},
+                                        last_error={"code": "preference.failed", "params": {}}))
+    epoch = S.load(U, nid)["epoch"]
+    c = S.clear(U, nid)
+    assert (c["script"], c["video"], c["suggestion"], c["gen_count"], c["next_at"], c["source"], c["last_error"]) == \
+        ("", "", None, 0, 100, "auto", None), c
+    assert c["epoch"] == epoch + 1 and c["enabled"] is True and c["last_error_at_count"] is None
+    assert S.read_signals(U, nid) == [] and not S.signals_path(U, nid).exists(), "作品层清空删除线索"
+    S.record_ask(U, nid, "清空之前说的")
+    S.record_take(U, nid, "c1", "v1", item)
+    S.update(U, None, lambda s: s.update(gen_count=44, next_at=80, script="旧"))
+    clock["t"] += 10
+    c = S.clear(U)
+    assert (c["script"], c["gen_count"], c["next_at"], c["signals_since"]) == ("", 0, 30, clock["t"]), c
+    asks = [r for d in (nid, nid2) for r in S.read_signals(U, d) if r["kind"] == "assistant_ask"]
+    assert asks and all(r["text"] == "" for r in asks), "各作品里的助手原话被抹掉"
+    assert any(r["kind"] == "take_chosen" for r in S.read_signals(U, nid)), "其余结构化字段保留"
+    assert S.user_signals(U) == [], "之后的整理不读清空之前的线索"
+    clock["t"] += 1
+    S.record_ask(U, nid2, "清空之后说的")
+    assert [r["text"] for r in S.user_signals(U)] == ["清空之后说的"]
+    print("10. 用户层线索与清空 ✓")
+
+    # 11. 并发：追加写与清空同时进行不出错、没有半行
+    errors, start = [], threading.Event()
+
+    def writer(i):
+        start.wait()
+        try:
+            for k in range(40):
+                S.record_ask(U, nid2, f"并发 {i}-{k}")
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+
+    def clearer():
+        start.wait()
+        try:
+            for _ in range(10):
+                S.clear(U, nid2)
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+
+    threads = [threading.Thread(target=writer, args=(i,)) for i in range(4)] + [threading.Thread(target=clearer)]
+    for th in threads:
+        th.start()
+    start.set()
+    for th in threads:
+        th.join(20)
+    assert not errors and not any(th.is_alive() for th in threads), errors
+    path = S.signals_path(U, nid2)
+    raw = path.read_text(encoding="utf-8") if path.exists() else ""
+    assert all(json.loads(line)["kind"] == "assistant_ask" for line in raw.splitlines())
+    print("11. 并发 ✓")
+
     print("\nALL PASS")
     return 0
 

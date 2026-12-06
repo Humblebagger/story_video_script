@@ -145,6 +145,111 @@ def novel_scripts(uid: str) -> list:
         return [s for s in (load(uid, nid).get("script", "").strip() for nid in _novel_ids(uid)) if s]
 
 
+# ---------- 线索：写入 ----------
+
+def _row(kind: str, **fields) -> dict:
+    return {"kind": kind, "at": now_iso(), "ts": round(_now(), 3), **fields}
+
+
+def _append(uid: str, nid: str, rows: list) -> None:
+    """追加线索（调用方持锁）。作品已删就不写。"""
+    if not rows or not _alive(uid, nid):
+        return
+    path = signals_path(uid, nid)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as f:
+        ensure_line_start(path, f)
+        for row in rows:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        f.flush()
+
+
+def _rewrite(uid: str, nid: str, rows: list) -> None:
+    """整份重写线索（合并、撤销、抹掉原话时用；调用方持锁）。"""
+    if _alive(uid, nid):
+        _write(signals_path(uid, nid), "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+
+
+def _merge_into(rows: list, vid: str, shot_id: str, diff: dict, now: float) -> bool:
+    """把这次手改并进最近 10 分钟内同一版本同一镜头的手改记录：同一字段保留首个旧值与最后的新值，
+    改回原值就去掉这个字段。并进去的字段从 diff 里取走。返回有没有改动已有记录。"""
+    touched = False
+    for prev in reversed(rows):
+        if not diff:
+            break
+        changes = prev.get("changes")
+        if (prev.get("kind") != "shot_edit" or prev.get("source") != "manual" or prev.get("vid") != vid
+                or prev.get("shot_id") != shot_id or not isinstance(changes, dict)
+                or now - float(prev.get("ts") or 0) > P.MERGE_WINDOW_SEC):
+            continue
+        for field in [f for f in diff if f in changes]:
+            changes[field][1] = diff.pop(field)[1]
+            if changes[field][0] == changes[field][1]:
+                del changes[field]
+            prev.update(at=now_iso(), ts=round(now, 3))
+            touched = True
+    return touched
+
+
+def record_shot_edits(uid: str, nid: str, cid: str, vid: str, before: dict, after: dict,
+                      source: str = "manual", tool_call_id: Optional[str] = None) -> int:
+    """保存分镜后记镜头改动。source：manual 手改 / assistant 助手改（带 tool_call_id，不合并）/
+    undo 撤销（不记，并删去 tool_call_id 那次助手修改留下的记录）。返回新写入的条数。"""
+    with _lock:
+        if not _alive(uid, nid):
+            return 0
+        if source == "undo":
+            rows = read_signals(uid, nid)
+            kept = [r for r in rows
+                    if not (tool_call_id and r.get("kind") == "shot_edit" and r.get("tool_call_id") == tool_call_id)]
+            if len(kept) != len(rows):
+                _rewrite(uid, nid, kept)
+            return 0
+        changes = P.shot_changes(before, after)
+        if not changes:
+            return 0
+        rows = read_signals(uid, nid) if source == "manual" else []
+        now, touched, fresh = _now(), False, []
+        for shot_id, diff in changes.items():
+            if source == "manual":
+                touched = _merge_into(rows, vid, shot_id, diff, now) or touched
+            if diff:
+                extra = {"tool_call_id": tool_call_id} if tool_call_id else {}
+                fresh.append(_row("shot_edit", cid=cid, vid=vid, shot_id=shot_id, changes=diff, source=source, **extra))
+        if touched:
+            _rewrite(uid, nid, [r for r in rows if r.get("kind") != "shot_edit" or r.get("changes")] + fresh)
+        else:
+            _append(uid, nid, fresh)
+        return len(fresh)
+
+
+def record_adopt(uid: str, nid: str, cid: str, vid: str, versions: int, doc: dict) -> None:
+    """人工采用了一个版本：记采用本身，以及这个版本的景别、运镜、时长统计。"""
+    with _lock:
+        _append(uid, nid, [_row("version_adopt", cid=cid, vid=vid, versions=int(versions)),
+                           _row("adopted_stats", cid=cid, vid=vid, **P.adopted_stats(doc))])
+
+
+def record_take(uid: str, nid: str, cid: str, vid: str, item: dict) -> None:
+    """人工选片：只在这一段自己的成功尝试 ≥2 时记。失败、取消的不算，自由节点交付来的副本（带 free_id）不算。"""
+    own = [i for i, a in enumerate(item.get("attempts") or [])
+           if a.get("state") == "succeeded" and not a.get("free_id")]
+    chosen = item.get("chosen")
+    if len(own) < 2 or chosen not in own:
+        return
+    with _lock:
+        _append(uid, nid, [_row("take_chosen", cid=cid, vid=vid, item_id=item.get("id"),
+                                takes=len(own), picked=own.index(chosen) + 1)])
+
+
+def record_ask(uid: str, nid: str, text) -> None:
+    """助手收到的用户原话（最多 200 字）。两层偏好都关着时不记。"""
+    body = str(text or "").strip()[:P.ASK_MAX]
+    with _lock:
+        if body and (load(uid).get("enabled", True) or load(uid, nid).get("enabled", True)):
+            _append(uid, nid, [_row("assistant_ask", text=body)])
+
+
 # ---------- 手改、开关、建议 ----------
 
 def _check(text: str, uid: str, nid: Optional[str]) -> None:
@@ -223,3 +328,33 @@ def video_phrase(uid: str, nid: str) -> str:
     """出片注入用：作品层的视频画面短句；关着或为空给空串。"""
     novel = load(uid, nid)
     return (novel.get("video") or "").strip() if novel.get("enabled", True) else ""
+
+
+# ---------- 清空 ----------
+
+def clear(uid: str, nid: Optional[str] = None) -> dict:
+    """清空。作品层：删线索文件，文字与建议清空，计数归 0，next_at 回到首次阈值。
+    用户层：文字与建议清空，计数归 0，next_at 回到首次阈值，signals_since 记为现在，
+    并把各作品线索里助手原话的文字抹掉（其余结构化字段保留）。epoch 加一：正在跑的整理结果作废。"""
+    layer = _layer(nid)
+    with _lock:
+        if nid:
+            try:
+                signals_path(uid, nid).unlink()
+            except FileNotFoundError:
+                pass
+        else:
+            for one in _novel_ids(uid):
+                rows = read_signals(uid, one)
+                if any(r.get("kind") == "assistant_ask" and r.get("text") for r in rows):
+                    _rewrite(uid, one, [{**r, "text": ""} if r.get("kind") == "assistant_ask" else r for r in rows])
+
+        def fn(state: dict) -> None:
+            state.update(script="", suggestion=None, source="auto", gen_count=0, next_at=P.FIRST_AT[layer],
+                         last_error=None, last_error_at_count=None, updated_at=now_iso(),
+                         epoch=int(state.get("epoch") or 0) + 1)
+            if nid:
+                state["video"] = ""
+            else:
+                state["signals_since"] = round(_now(), 3)
+        return update(uid, nid, fn)
