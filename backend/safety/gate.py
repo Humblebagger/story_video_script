@@ -16,7 +16,7 @@ from typing import Optional
 from pipeline.config import load_settings
 from safety import blocklist, classifier, store
 from safety.categories import UNSPECIFIED
-from safety.text import normalize, text_hash
+from safety.text import excerpt, normalize, text_hash
 from server import usage
 from server.messages import UserError, msg, ref, with_ref
 
@@ -78,9 +78,11 @@ def _local(text: str, ctx: dict):
         hit = _cached(text)
         if hit is not None:
             return hit
-        category = blocklist.match(text)
-        if category:
-            bid = store.record_block(text, category=category, reason_code=BLOCKLIST_REASON, ctx=ctx)
+        found = blocklist.find(text)
+        if found:
+            category, word = found
+            bid = store.record_block(text, category=category, reason_code=BLOCKLIST_REASON, ctx=ctx,
+                                     snippet=excerpt(text, focus=word))
             return ("pass",) if bid is None else ("block", bid, category)    # None：同时被管理员放行了
         return None
 
@@ -116,10 +118,13 @@ def _classify(text: str, ctx: dict):
         if not verdict.blocked:
             store.set_pass(text_hash(text))
             return ("pass",)
+        snip = excerpt(verdict.segment or text, focus=verdict.quote)    # 取自被拦的那一段，以违规处为中心
         if verdict.refused:
-            bid = store.record_block(text, category=UNSPECIFIED, reason_code=store.REFUSED, ctx=ctx, cache=False)
+            bid = store.record_block(text, category=UNSPECIFIED, reason_code=store.REFUSED, ctx=ctx, cache=False,
+                                     snippet=snip)
             return ("pass",) if bid is None else ("block", bid, UNSPECIFIED)
-        bid = store.record_block(text, category=verdict.category, reason=verdict.reason, ctx=ctx)
+        bid = store.record_block(text, category=verdict.category, reason=verdict.reason, ctx=ctx,
+                                 snippet=snip)
         return ("pass",) if bid is None else ("block", bid, verdict.category)
 
 

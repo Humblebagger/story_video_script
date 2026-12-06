@@ -182,10 +182,11 @@ def _view(row: dict) -> dict:
 
 
 def record_block(text, *, category: str, ctx: dict, reason: str = "", reason_code: Optional[str] = None,
-                 cache: bool = True, audit: bool = False) -> Optional[str]:
+                 cache: bool = True, audit: bool = False, snippet: Optional[str] = None) -> Optional[str]:
     """记一次拦截，返回编号。同一文本（且同为未放行）再次被拦：返回原编号，次数加一。
     cache=False：只写记录，不写结论缓存（模型拒答用，见 REFUSED）。
     该文本已被管理员放行（迟到的分类结果）：不覆盖、不记录，返回 None，调用方按通过处理。
+    snippet：摘录用的文本（已按违规位置截好）；不传取 text 开头。
     audit=True：已经发生的事件（转换中生成模型拒答）只记审计记录，不受放行保护、不碰结论缓存（须同时 cache=False）。"""
     assert not (audit and cache), "审计记录不写结论缓存"
     h = text_hash(text)
@@ -206,7 +207,7 @@ def record_block(text, *, category: str, ctx: dict, reason: str = "", reason_cod
                    "chapter_id": ctx.get("chapter_id"), "version_id": ctx.get("version_id"),
                    "clip_id": ctx.get("clip_id"), "stage": ctx.get("stage"), "category": category,
                    "reason": "" if gone else str(reason or "")[:80], "reason_code": reason_code,
-                   "excerpt": "" if gone else excerpt(text), "hash": h, "status": "blocked",
+                   "excerpt": "" if gone else excerpt(text if snippet is None else snippet), "hash": h, "status": "blocked",
                    "released_by": None, "released_at": None}
             rows.append(row)
         _save_blocks()

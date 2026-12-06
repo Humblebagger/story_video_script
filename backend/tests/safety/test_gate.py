@@ -41,6 +41,14 @@ def script(*responses):
     gate._make_chat = make
 
 
+def script_seq(*responses):
+    """下一次分类的一个调用里按顺序回这些回复（长文本分段用）。"""
+    def make():
+        CALLS.append(1)
+        return ChatInvoker(Settings(api_key="k", transport_retries=0), chat=FakeChat(responses=list(responses)))
+    gate._make_chat = make
+
+
 def reply(blocked, category=None, reason=""):
     return json.dumps({"blocked": blocked, "category": category, "reason": reason}, ensure_ascii=False)
 
@@ -465,6 +473,34 @@ def main() -> int:
     print("16. 票据模型 ✓")
 
     assert blocklist.match("含有 child porn 的第三段") == "minor_sexual"
+    # 17. 摘录定位到违规处（M1）
+    mctx = dict(CTX, chapter_id="cm1")
+    long_a = "开头" * 400 + "他拿着制毒配方走了" + "结尾" * 400
+    must_raise(gate.SafetyBlocked, gate.check_sync, long_a, mctx)
+    ex = [r for r in store.list_blocks() if r["hash"] == text_hash(long_a)][0]["excerpt"]
+    assert "制毒配方" in ex and len(ex) <= 300 and not ex.startswith("开头" * 20), ex
+    # 模型给了 quote：摘录包含它；分段时取自被拦那一段
+    seg1, seg2 = "甲" * 5990, "乙" * 2500 + "这是违规的一句话" + "丙" * 2500
+    long_b = seg1 + "\n" + seg2
+    script_seq(reply(False), json.dumps({"blocked": True, "category": "sexual", "reason": "r", "quote": "这是违规的一句话"},
+                                    ensure_ascii=False))
+    must_raise(gate.SafetyBlocked, gate.check_sync, long_b, mctx)
+    ex = [r for r in store.list_blocks() if r["hash"] == text_hash(long_b)][0]["excerpt"]
+    assert "这是违规的一句话" in ex and "甲" not in ex and len(ex) <= 300, ex
+    # quote 不在原文里：退回被拦那一段的开头
+    long_c = "丁" * 5000 + "\n" + "戊" * 5000
+    script_seq(reply(False), json.dumps({"blocked": True, "category": "sexual", "reason": "r", "quote": "原文里没有"},
+                                    ensure_ascii=False))
+    must_raise(gate.SafetyBlocked, gate.check_sync, long_c, mctx)
+    ex = [r for r in store.list_blocks() if r["hash"] == text_hash(long_c)][0]["excerpt"]
+    assert ex == "丁" * 300 or ex == "戊" * 300, ex
+    assert ex == "戊" * 300, "取自被拦的第二段的开头"
+    # quote 不是字符串：不影响分类结论，退回开头
+    script(json.dumps({"blocked": True, "category": "drugs", "reason": "r", "quote": 5}))
+    e = must_raise(gate.SafetyBlocked, gate.check_sync, "已" * 500, mctx)
+    assert [r for r in store.list_blocks() if r["hash"] == text_hash("已" * 500)][0]["excerpt"] == "已" * 300
+    print("17. 摘录定位 ✓")
+
     print("\nALL PASS")
     return 0
 

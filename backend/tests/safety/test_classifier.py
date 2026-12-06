@@ -106,6 +106,27 @@ def main() -> int:
     assert seen["timeout"] == 15 and seen["streaming"] is False and seen["compat_retry"] is False
     print("5. 专用调用配置 ✓")
 
+    # 6. quote（M1）：可选、截到 60 字；不是字符串当作没有，不影响结论
+    q = lambda **kw: json.dumps({"blocked": True, "category": "drugs", "reason": "r", **kw}, ensure_ascii=False)
+    chat, _ = invoker(q(quote="某句原文"))
+    v = classifier.classify("正文某句原文结束", chat)
+    assert v.quote == "某句原文" and v.segment == "正文某句原文结束"
+    chat, _ = invoker(q(quote="长" * 100))
+    assert len(classifier.classify("x", chat).quote) == 60
+    for bad in (123, ["a"], {"a": 1}, None, "  "):
+        chat, _ = invoker(q(quote=bad))
+        v = classifier.classify("x", chat)
+        assert v.blocked and v.category == "drugs" and v.quote is None, bad
+    chat, _ = invoker(reply(True, "drugs", "r"))
+    assert classifier.classify("x", chat).quote is None
+    chat, _ = invoker(reply(False, None, ""))
+    assert classifier.classify("x", chat).quote is None
+    # 长文本：segment 是被拦的那一段，不是整篇
+    chat, _ = invoker(reply(False), q(quote="乙乙"))
+    v = classifier.classify("\n".join(["甲" * 5000, "乙" * 5000]), chat)
+    assert v.segment == "乙" * 5000 and v.quote == "乙乙"
+    print("6. quote 与被拦段 ✓")
+
     print("\nALL PASS")
     return 0
 

@@ -41,5 +41,15 @@ def split_segments(text, limit: int = SEG_MAX) -> List[str]:
     return out
 
 
-def excerpt(text, limit: int = EXCERPT_MAX) -> str:
-    return normalize(text)[:limit]
+def excerpt(text, limit: int = EXCERPT_MAX, focus=None) -> str:
+    """摘录：有 focus 且在文本里找得到，就以它为中心截取（共不超过 limit 字）；否则取开头。"""
+    body = normalize(text)
+    needle = normalize(focus) if isinstance(focus, str) else ""
+    if needle and len(body) > limit:
+        i = body.find(needle)
+        if i < 0:
+            i = body.lower().find(needle.lower())
+        if i >= 0:
+            start = max(0, min(i + len(needle) // 2 - limit // 2, len(body) - limit))
+            return body[start:start + limit]
+    return body[:limit]

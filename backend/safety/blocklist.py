@@ -25,10 +25,16 @@ def file_hash() -> str:
     return _HASH
 
 
-def match(text) -> Optional[str]:
-    """命中的第一条词的类别；没命中返回 None。不分大小写。"""
+def find(text) -> Optional[Tuple[str, str]]:
+    """命中的第一条词：(类别, 词)；没命中返回 None。不分大小写。"""
     low = normalize(text).lower()
     for word, category in _WORDS:
         if word in low:
-            return category
+            return category, word
     return None
+
+
+def match(text) -> Optional[str]:
+    """命中的第一条词的类别；没命中返回 None。不分大小写。"""
+    hit = find(text)
+    return hit[0] if hit else None
