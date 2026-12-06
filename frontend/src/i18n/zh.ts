@@ -91,6 +91,7 @@ export const zh = {
     newCard: '＋ 新卡片',
     memoryPlot: '主线剧情与章节摘要',
     memoryLife: '人物状态',
+    memoryPref: '本作品偏好',
   },
   route: {
     notFound: { title: '页面不存在', body: '这个地址没有对应的页面，可能链接有误或内容已删除。', back: '回到书架' },
@@ -244,6 +245,7 @@ export const zh = {
     activity: '任务动态',
     activityNew: '有新完成的任务',
     account: '账号',
+    preference: '我的偏好',
     model: '当前模型',
     service: '服务状态',
     serviceOk: '正常',

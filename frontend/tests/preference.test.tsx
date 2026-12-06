@@ -7,7 +7,7 @@ const g = globalThis as Record<string, unknown>
 for (const k of ['window', 'document', 'navigator', 'location', 'HTMLElement',
                  'Element', 'Node', 'Event', 'CustomEvent', 'KeyboardEvent', 'getComputedStyle',
                  'localStorage', 'sessionStorage', 'PointerEvent', 'MouseEvent', 'matchMedia', 'ResizeObserver',
-                 'DOMRect', 'MutationObserver']) {
+                 'DOMRect', 'MutationObserver', 'NodeFilter']) {
   Object.defineProperty(g, k, {
     value: (win as unknown as Record<string, unknown>)[k], writable: true, configurable: true,
   })
@@ -210,6 +210,25 @@ const last = () => calls[calls.length - 1]
   must(byId('pref-progress')!.textContent === 'Generated 37/100' && !/[一-鿿]/.test(text().replace('整体偏好慢节奏', '')),
     `英文文案，实为 ${text()}`)
   console.log('8. 读取失败与英文 ✓')
+}
+
+// 9. 入口：侧边栏底部的「我的偏好」打开弹窗，弹窗里是用户层面板
+{
+  const { AppShell } = await import('../src/components/shell/AppShell')
+  me = base()
+  await mount(
+    <AppShell username="amy" isAdmin={false} adminOpen={false} onToggleAdmin={() => {}} onLogout={() => {}}
+              onNewNovel={() => {}} onOpenLocal={() => {}} crumbs={[]} service={{ down: false }}
+              sidebar={<p>书架内容</p>} viewKey="a">
+      <p>内容区</p>
+    </AppShell>)
+  must(!inDoc('pref-dialog'), '没点之前不出弹窗、不发请求')
+  const before = calls.length
+  await click(byId('sidebar-preference'))
+  must(!!inDoc('pref-dialog') && !!inDoc('pref-user'), '弹窗里是用户层面板')
+  must(calls.length === before + 1 && last().path === '/me/preference?lang=zh', '打开时才读取')
+  must((win.document.body.textContent ?? '').includes('我的偏好'), '弹窗标题')
+  console.log('9. 我的偏好入口 ✓')
 }
 
 console.log('\nALL PASS')

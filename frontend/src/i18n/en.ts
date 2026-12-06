@@ -93,6 +93,7 @@ export const en: BaseMessages = {
     newCard: '+ New card',
     memoryPlot: 'Plot and chapter synopses',
     memoryLife: 'Character states',
+    memoryPref: 'Preferences for this novel',
   },
   route: {
     notFound: { title: 'Page not found', body: 'Nothing lives at this address. The link may be wrong or the content was deleted.', back: 'Back to shelf' },
@@ -246,6 +247,7 @@ export const en: BaseMessages = {
     activity: 'Activity',
     activityNew: 'Tasks finished',
     account: 'Account',
+    preference: 'My preferences',
     model: 'Model',
     service: 'Service',
     serviceOk: 'Online',

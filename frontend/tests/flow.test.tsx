@@ -333,6 +333,10 @@ g.fetch = async (url: string, init?: { method?: string; body?: string }) => {
     if (method === 'PATCH') Object.assign(n, body())
     return json(novelView(n))
   }
+  if (seg[2]?.startsWith('preference')) {      // path 带查询串：seg[2] 是 preference?lang=zh
+    return json({ enabled: true, gen_count: 37, next_at: 100, script: '', video: '', source: 'auto', suggestion: null,
+                  updated_at: null, last_error: null, last_error_msg: null, lang: 'zh', signals: 0, enough: false })
+  }
   if (seg[2] === 'memory') {
     const m = n.memory
     if (seg.length === 3) return json(m)
@@ -832,6 +836,8 @@ console.log('9b. 新版本 → 改采用 ✓')
 // 10. 小说页：章后整理的人物状态提议高亮待确认，确认后才进后续章节的转换
 await click(navItem('memory'))
 must(!!container.querySelector('[data-testid="nav-badge"]'), '左栏「剧情与记忆」上要有待确认的提示点')
+must(!!container.querySelector('[data-testid="pref-novel"]') && has('本作品偏好') && has('已生成 37/100'),
+  '「剧情与记忆」页有本作品偏好一组')
 must(has('他推门。') && has('模型提议'), '提议要附原文证据')
 await click([...container.querySelectorAll('.life__acts button')]
   .find((b) => b.textContent === '确认') as unknown as HTMLElement)

@@ -1,16 +1,17 @@
-/** 应用外壳：左侧可收起的侧边栏（标志、新建小说、小说列表插槽、管理入口、账号与退出）+ 三段式顶栏（左：项目切换器与章节；
- *  中：#topbar-center 步骤条插槽；右：费用表、服务未连通、铃铛、打开本地 JSON、语言、主题、账号菜单）+ 内容区（切换时淡入上移）。
+/** 应用外壳：左侧可收起的侧边栏（标志、新建小说、小说列表插槽、管理入口、我的偏好、账号与退出）+ 三段式顶栏（左：项目切换器与章节；
+ *  中：#topbar-center 步骤条插槽；右：费用表、服务未连通、铃铛、打开本地 JSON、语言、主题、账号菜单（含我的偏好））+ 内容区（切换时淡入上移）。
  *  文字全部走语言包。
  *  测试依赖的按钮文字：「管理」「返回书架」「退出」「新建小说」，以及用户名可见（展开时）；收起时只剩图标，aria-label 与提示同文字。
  *  窄屏（< 768px）默认收起。 */
 import { useEffect, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { Bell, FileJson, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, Shield, Sparkles } from 'lucide-react'
+import { Bell, FileJson, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, Shield, SlidersHorizontal, Sparkles } from 'lucide-react'
 import { Logo } from '@/components/brand/Logo'
 import { LangToggle } from '@/components/common/LangToggle'
 import { ThemeToggle } from '@/components/common/ThemeToggle'
 import { StatusPill } from '@/components/common/StatusPill'
+import { PreferenceDialog } from '@/components/preference/PreferenceDialog'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -77,6 +78,7 @@ export function AppShell(p: AppShellProps) {
   const m = useMotionPresets()
   const [collapsed, setCollapsed] = useState(narrow)
   const [drawer, setDrawer] = useState(false)
+  const [prefOpen, setPrefOpen] = useState(false)
   const isNarrow = useMedia('(max-width: 767px)')
   const [slot, setSlot] = useState<HTMLElement | null>(null)
   const toggleLabel = collapsed ? t('shell.expand') : t('shell.collapse')
@@ -160,6 +162,13 @@ export function AppShell(p: AppShellProps) {
               </Button>
             </Tip>
           )}
+          <Tip on={collapsed} label={t('shell.preference')}>
+            <Button variant="ghost" size={collapsed ? 'icon' : 'default'} className={collapsed ? '' : 'w-full justify-start gap-2'}
+                    aria-label={t('shell.preference')} data-testid="sidebar-preference"
+                    onClick={() => { setPrefOpen(true); if (isNarrow) closeDrawer() }}>
+              <SlidersHorizontal className="size-4" />{!collapsed && t('shell.preference')}
+            </Button>
+          </Tip>
           {collapsed ? (
             <>
               <span className="flex size-7 items-center justify-center rounded-full bg-brand text-xs font-semibold text-background"
@@ -286,6 +295,9 @@ export function AppShell(p: AppShellProps) {
                     </StatusPill>
                   </div>
                   <DropdownMenuSeparator />
+                  <DropdownMenuItem data-testid="menu-preference" onSelect={() => setPrefOpen(true)}>
+                    <SlidersHorizontal className="size-4" />{t('shell.preference')}
+                  </DropdownMenuItem>
                   {p.isAdmin && (
                     <DropdownMenuItem onSelect={p.onToggleAdmin}><Shield className="size-4" />{adminLabel}</DropdownMenuItem>
                   )}
@@ -304,6 +316,7 @@ export function AppShell(p: AppShellProps) {
           <AnimatePresence>{p.activity}</AnimatePresence>
         </div>
       </div>
+      <PreferenceDialog open={prefOpen} onOpenChange={setPrefOpen} />
     </div>
     </TooltipProvider>
   )

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { BookOpen, ShieldBan, Trash2, UserRoundCheck } from 'lucide-react'
+import { BookOpen, ShieldBan, SlidersHorizontal, Trash2, UserRoundCheck } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -24,6 +24,7 @@ import type { Section } from '../section'
 import { ChaptersPage } from './ChaptersPage'
 import { NovelAssets } from './NovelAssets'
 import { NovelOverview } from './NovelOverview'
+import { PreferencePanel } from './preference/PreferencePanel'
 import { MoreParams } from './params/MoreParams'
 import { NarrationPick } from './params/NarrationPick'
 import { RatioPicker } from './params/RatioPicker'
@@ -68,7 +69,7 @@ const noop = () => {}
 
 const err = errText
 
-/** 小说页 = 总会话：制作参数默认值 + 长期记忆（主线剧情、创作限制、资产库、人物生命周期） */
+/** 小说页 = 总会话：制作参数默认值 + 长期记忆（主线剧情、创作限制、资产库、人物生命周期、本作品偏好） */
 export function NovelPage({
   novel, onChanged, onDeleted, onOpenChapter, section, onNewChapter,
   summary, lastChapterId, onSection = noop, onImportChapters = noop, importing,
@@ -148,6 +149,18 @@ export function NovelPage({
                 </div>
               </header>
               <LifecycleTab novel={novel} busy={busy} run={run} onOpenChapter={onOpenChapter} />
+            </section>
+            <section className="memory__group" data-tone="sand" aria-label={t('nav.memoryPref')}>
+              <header className="memory__group-head">
+                <span className="memory__group-icon" aria-hidden><SlidersHorizontal /></span>
+                <div className="memory__group-text">
+                  <span className="memory__group-index">03 / PREFERENCE</span>
+                  <h4>{t('nav.memoryPref')}</h4>
+                </div>
+              </header>
+              <Card className="novel__sec gap-3 p-4 sm:p-5">
+                <PreferencePanel key={novel.id} nid={novel.id} />
+              </Card>
             </section>
           </div>
         )}
