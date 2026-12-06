@@ -206,6 +206,25 @@ def main() -> int:
     assert J.bump is not None
     print("6. 计数 ✓")
 
+    # 7. 转换注入：两层开着且有文字时带进 NovelContext，并发一条进度事件；关掉的那层不带
+    S.put_text(uid, None, script="整体偏好慢节奏")
+    S.put_text(uid, nid3, script="多用近景与推镜", video="冷色调")
+    job = run("她走进院子。", "三")
+    assert job["status"] == "succeeded", job.get("error")
+    ctx = converted[-1]
+    assert (ctx.user_pref, ctx.novel_pref) == ("整体偏好慢节奏", "多用近景与推镜")
+    codes = [e.get("code") for e in job["log"]]
+    assert "job.event.preference" in codes and "job.event.memory" not in codes, codes
+    S.set_enabled(uid, nid3, False)
+    S.set_enabled(uid, None, False)
+    job = run("他合上门。", "四")
+    ctx = converted[-1]
+    assert (ctx.user_pref, ctx.novel_pref) == ("", "")
+    assert "job.event.preference" not in [e.get("code") for e in job["log"]]
+    S.set_enabled(uid, nid3, True)
+    S.set_enabled(uid, None, True)
+    print("7. 转换注入 ✓")
+
     print("\nALL PASS")
     return 0
 

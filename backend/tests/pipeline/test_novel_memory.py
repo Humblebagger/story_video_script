@@ -153,6 +153,25 @@ def main() -> int:
     assert "u0112 那坟与小栓的坟" in sent and "C03 华小栓" in sent
     print("章后整理: 证据逐字核验 / 名单与类型核验 / 摘要截 200 字 / 一次调用 ✓")
 
+    # 8. 偏好：只有偏好、没有其他记忆时也注入；排在现有三块之后；为空不注入
+    only = nm.NovelContext(user_pref="整体偏好慢节奏", novel_pref="多用近景与推镜")
+    assert not only.empty() and not only.has_memory()
+    text = nm.memory_blocks(only)
+    assert text.startswith("以下是用户偏好，只在原文和创作限制没有规定时参考。"), text
+    assert "【本作品镜头偏好】多用近景与推镜" in text and "【用户偏好】整体偏好慢节奏" in text
+    assert text.index("【本作品镜头偏好】") < text.index("【用户偏好】")
+    full = nm.NovelContext(lifecycle=[DEAD_C03], names={"C03": "华小栓"}, outline="梗概", constraints=[NO_BLOOD],
+                           user_pref="整体偏好慢节奏", novel_pref="")
+    blocks2 = nm.memory_blocks(full)
+    assert blocks2.index("【人物状态】") < blocks2.index("【主线剧情】") < blocks2.index("【创作限制】") \
+        < blocks2.index("以下是用户偏好") < blocks2.index("【用户偏好】")
+    assert "【本作品镜头偏好】" not in blocks2, "空的那一层不出现"
+    assert full.has_memory()
+    assert nm.memory_blocks(nm.NovelContext(user_pref="  ", novel_pref="")) == "", "都为空时消息与以前逐字一致"
+    no_pref = nm.NovelContext(lifecycle=[DEAD_C03], names={"C03": "华小栓"}, outline="梗概", constraints=[NO_BLOOD])
+    assert nm.memory_blocks(no_pref) + "\n\n" + blocks2[blocks2.index("以下是用户偏好"):] == blocks2, "原有三块逐字不变"
+    print("偏好: 只有偏好也注入 / 排在三块之后 / 空的不注入 ✓")
+
     print("\nALL PASS")
     return 0
 

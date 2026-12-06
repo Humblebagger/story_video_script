@@ -785,6 +785,9 @@ def novel_context(user_id: str, nid: str, cid: str) -> NovelContext:
         lifecycle.append({**e, "since": {**(e.get("since") or {}),
                                          "chapter_title": titles.get(since, "")}})
     synopses = {s["chapter_id"]: s["synopsis"] for s in memory["plot"]["chapters"]}
+    # 函数内导入：preference_store 不导入本模块，但它带进来的 safety / usage 模块较多，放在这里避免导入环
+    from server import preference_store
+    user_pref, novel_pref = preference_store.scripts(user_id, nid)
     return NovelContext(
         lifecycle=lifecycle,
         names={c.get("id"): c.get("name", "") for c in
@@ -793,6 +796,7 @@ def novel_context(user_id: str, nid: str, cid: str) -> NovelContext:
         synopses=[(c["title"], synopses[c["id"]]) for c in earlier
                   if synopses.get(c["id"])],
         constraints=[c for c in memory["constraints"] if c.get("enabled", True)],
+        user_pref=user_pref, novel_pref=novel_pref,
     )
 
 

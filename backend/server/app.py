@@ -771,10 +771,12 @@ def _run_version_job(job: dict, user_id: str, nid: str, cid: str, text: str,
             _job_note(job, "job.event.numbering", unit=f"u{numbering['next_unit']:04d}",
                       episode=f"E{numbering['next_episode']:02d}")
         context = novels.novel_context(user_id, nid, cid)
-        if not context.empty():
+        if context.has_memory():
             _job_note(job, "job.event.memory", lifecycle=len(context.lifecycle), synopses=len(context.synopses),
                       outline=ref("job.event.with_outline") if context.outline else "",
                       constraints=len(context.constraints))
+        if context.user_pref or context.novel_pref:
+            _job_note(job, "job.event.preference")
         if safety_gate.enabled():
             _job_note(job, "job.event.safety_check")
             sctx = {"stage": "convert", "user_id": user_id, "novel_id": nid, "chapter_id": cid,

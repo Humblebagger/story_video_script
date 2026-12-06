@@ -34,16 +34,22 @@ class NovelContext:
     outline: 全书梗概（用户写）
     synopses: [(章节标题, 摘要)]，按章节顺序
     constraints: 启用中的创作限制
+    user_pref / novel_pref: 用户偏好、本作品镜头偏好的转换用文字（关着或没有时为空串）
     """
     lifecycle: List[dict] = field(default_factory=list)
     names: dict = field(default_factory=dict)
     outline: str = ""
     synopses: List[Tuple[str, str]] = field(default_factory=list)
     constraints: List[dict] = field(default_factory=list)
+    user_pref: str = ""
+    novel_pref: str = ""
+
+    def has_memory(self) -> bool:
+        """有没有原来的长期记忆（人物状态、梗概、摘要、限制）；不看偏好。"""
+        return bool(self.lifecycle or self.outline.strip() or self.synopses or self.constraints)
 
     def empty(self) -> bool:
-        return not (self.lifecycle or self.outline.strip() or self.synopses
-                    or self.constraints)
+        return not (self.has_memory() or self.user_pref.strip() or self.novel_pref.strip())
 
 
 # ---------- 注入块 ----------
@@ -91,6 +97,9 @@ def plot_text(outline: str, synopses: List[Tuple[str, str]],
                    for i, (t, s) in enumerate(synopses)])
 
 
+PREF_HEAD = "以下是用户偏好，只在原文和创作限制没有规定时参考。两者不一致时本作品镜头偏好优先于用户偏好。"
+
+
 def memory_blocks(ctx: Optional[NovelContext]) -> str:
     """用户消息里追加的长期记忆块；什么都没有时返回空串（消息与以前逐字一致）。"""
     if ctx is None or ctx.empty():
@@ -114,6 +123,11 @@ def memory_blocks(ctx: Optional[NovelContext]) -> str:
                 "原文溯源优先于限制：原文写到的句子仍须由镜头或旁白承载（覆盖率不变），"
                 "只是画面改用侧面、遮挡、空镜，或交给旁白，不得为守限制而跳过句子。\n"
                 + "\n".join(lines))
+    prefs = [line for line in (
+        f"【本作品镜头偏好】{ctx.novel_pref.strip()}" if ctx.novel_pref.strip() else "",
+        f"【用户偏好】{ctx.user_pref.strip()}" if ctx.user_pref.strip() else "") if line]
+    if prefs:
+        blocks.append(PREF_HEAD + "\n" + "\n".join(prefs))
     return "\n\n".join(blocks)
 
 
