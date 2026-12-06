@@ -632,6 +632,7 @@ class VersionRequest(BaseModel):
     # 本次转换对小说默认参数的覆写（只存在本版本里）
     overrides: dict = Field(default_factory=dict)
     strict: bool = False
+    lang: Optional[str] = None      # 界面语言：偏好整理的输出语言跟随它（只收 zh / en）
 
 
 _PARAM_FIELDS = set(ConvertParams.__dataclass_fields__) - {"work_title", "chapter"}
@@ -887,6 +888,7 @@ def _start_version(user: dict, nid: str, cid: str, overrides: dict, strict: bool
 def versions_create(nid: str, cid: str, req: VersionRequest,
                     user: dict = Depends(novel_user)):
     """转换本章 → 新版本。返回 job_id（即版本 id），进度/分批预览照旧走 /jobs。"""
+    _pref_signal(_pref_lang, user["id"], nid, req.lang)
     return _start_version(user, nid, cid, req.overrides, req.strict)
 
 
@@ -913,10 +915,17 @@ def _pref_signal(fn, *args) -> None:
         log.warning("偏好线索写入失败 %s", type(e).__name__)  # i18n: internal
 
 
+def _pref_lang(uid: str, nid: str, lang) -> None:
+    """记下界面语言到两层偏好（只收 zh / en，其余忽略；不传保持原值）。"""
+    preference_store.set_lang(uid, None, lang)
+    preference_store.set_lang(uid, nid, lang)
+
+
 def _save_version_doc(user: dict, nid: str, cid: str, vid: str, doc: dict,
-                      source: str = "manual", tool_call_id: Optional[str] = None) -> dict:
+                      source: str = "manual", tool_call_id: Optional[str] = None, turn: Optional[str] = None) -> dict:
     """人工编辑 + 整份复验后保存（接口与助手共用）。不合格标 draft_invalid 但照样保存；采用版被改了，长期记忆随之更新。
-    source：manual 手改 / assistant 助手改 / undo 撤销助手的修改；tool_call_id 是助手那次工具调用的编号。
+    source：manual 手改 / assistant 助手改 / undo 撤销助手的修改；tool_call_id 是助手那次工具调用的编号，
+    turn 是那一轮对话（用户那条消息）的编号。
     保存后按改前改后的镜头记偏好线索（撤销不记，并删去被撤销的那一条）。"""
     existing = _novel_call(novels.get_version, user["id"], nid, cid, vid)
     context = _novel_call(novels.novel_context, user["id"], nid, cid)
@@ -924,7 +933,7 @@ def _save_version_doc(user: dict, nid: str, cid: str, vid: str, doc: dict,
     v = _novel_call(novels.update_version_result, user["id"], nid, cid, vid, doc,
                     verification=report.to_dict(), status=status, frozen_units=frozen)
     _pref_signal(preference_store.record_shot_edits, user["id"], nid, cid, vid,
-                 existing.get("result") or {}, doc, source, tool_call_id)
+                 existing.get("result") or {}, doc, source, tool_call_id, turn)
     return {"id": vid, "edited_at": v["edited_at"], "status": status,
             "verification": report.to_dict()}
 
@@ -1299,6 +1308,7 @@ def _settings_patch(body: Optional[RenderSettingsBody]) -> dict:
 
 class RenderRunBody(BaseModel):
     expected_cny: Optional[float] = Field(None, ge=0)
+    lang: Optional[str] = None      # 界面语言：偏好整理的输出语言跟随它（只收 zh / en）
 
 
 class RenderChosenBody(BaseModel):
@@ -1426,6 +1436,7 @@ def render_clip_cancel(nid: str, cid: str, vid: str, clip_id: str, body: Optiona
 def render_clip_run(nid: str, cid: str, vid: str, clip_id: str,
                     body: Optional[RenderRunBody] = None, user: dict = Depends(novel_user)):
     """出这一段（试段或重做）。超过确认线时要带 expected_cny。"""
+    _pref_signal(_pref_lang, user["id"], nid, body.lang if body else None)
     return _film_run(user, nid, cid, vid, [clip_id], body.expected_cny if body else None)
 
 
@@ -1433,6 +1444,7 @@ def render_clip_run(nid: str, cid: str, vid: str, clip_id: str,
 def render_run_all(nid: str, cid: str, vid: str, body: RenderRunBody,
                    user: dict = Depends(novel_user)):
     """批量出剩余各段：必须带用户确认的预估金额，服务端重算不一致 409。"""
+    _pref_signal(_pref_lang, user["id"], nid, body.lang)
     return _film_run(user, nid, cid, vid, None, body.expected_cny)
 
 
@@ -1524,6 +1536,7 @@ def render_free_delete(nid: str, cid: str, vid: str, fid: str, user: dict = Depe
 def render_free_run(nid: str, cid: str, vid: str, fid: str, body: Optional[RenderRunBody] = None,
                     user: dict = Depends(novel_user)):
     """生成一次（与单段出片同一套确认线与上限）。过验证门；超过确认线要带 expected_cny。"""
+    _pref_signal(_pref_lang, user["id"], nid, body.lang if body else None)
     root, ctx = _free_ctx(user, nid, cid, vid, gate=True)
     s = _render_runner.migrate(       # 重跑：排队与作废上一代登记同一临界区
         {"user_id": user["id"], "nid": nid, "cid": cid, "vid": vid},
@@ -2306,10 +2319,12 @@ def _assistant_pending(user_id: str, nid: str) -> dict:
 
 
 def _assistant_stream(user: dict, nid: str, where: dict, lang: str, payload, token: float, model,
-                      before=None, resume_tool_call: Optional[str] = None) -> StreamingResponse:
+                      before=None, resume_tool_call: Optional[str] = None,
+                      turn: Optional[str] = None) -> StreamingResponse:
     """跑一轮（发消息或确认卡恢复）→ SSE 响应。payload：用户文字或 Command。
     before(agent, cfg)：开跑前在同一份存档上做的事（发新消息时取消待确认的卡）。
-    resume_tool_call：恢复时被恢复的那次工具调用（工具据此不管金额都先取回答）。"""
+    resume_tool_call：恢复时被恢复的那次工具调用（工具据此不管金额都先取回答）。
+    turn：这一轮对话的编号（用户消息的 id）；恢复时不传，取存档里最后一条用户消息的 id。"""
     root = str(auth.DATA_DIR)   # 整个数据根：用户目录、密钥文件等任何服务器路径都隐去
 
     def gen():
@@ -2318,7 +2333,10 @@ def _assistant_stream(user: dict, nid: str, where: dict, lang: str, payload, tok
         try:
             with assistant_store.saver(user["id"], nid) as cp:
                 agent = assistant_graph.build_agent(model, cp)
-                cfg = assistant_graph.run_config(user["id"], nid, where, lang, [cb], resume_tool_call)
+                this_turn = turn
+                if this_turn is None and not isinstance(payload, str):
+                    this_turn = assistant_graph.last_turn(agent, assistant_graph.run_config(user["id"], nid, where, lang))
+                cfg = assistant_graph.run_config(user["id"], nid, where, lang, [cb], resume_tool_call, this_turn)
                 try:
                     if before:
                         before(agent, cfg)
@@ -2327,7 +2345,7 @@ def _assistant_stream(user: dict, nid: str, where: dict, lang: str, payload, tok
                         assistant_events.error_msg(e, user["id"], f"assistant {nid}"), root)})
                     return
                 for ev in assistant_events.stream(agent, cfg, payload, hide=root,
-                                                  user_id=user["id"], where=f"assistant {nid}"):
+                                                  user_id=user["id"], where=f"assistant {nid}", turn=this_turn):
                     if ev["event"] == "done":
                         ok = True
                     yield assistant_events.sse(ev)
@@ -2390,10 +2408,10 @@ def _assistant_model_or_503(user: dict, nid: str, token: float):
             e, "assistant.unavailable", user_id=user["id"], where=f"assistant {nid}"))
 
 
-def _record_ask(uid: str, nid: str, text: str, lang: str) -> None:
+def _record_ask(uid: str, nid: str, text: str, lang: str, turn: str) -> None:
     preference_store.set_lang(uid, None, lang)
     preference_store.set_lang(uid, nid, lang)
-    preference_store.record_ask(uid, nid, text)
+    preference_store.record_ask(uid, nid, text, turn)
 
 
 @app.post("/novels/{nid}/assistant/messages")
@@ -2405,9 +2423,11 @@ def assistant_send(nid: str, body: dict = Body(...), user: dict = Depends(novel_
     lang, where = _assistant_ctx(user, nid, body)
     token = _assistant_begin(user, nid)
     model = _assistant_model_or_503(user, nid, token)
-    _pref_signal(_record_ask, user["id"], nid, text, lang)      # 偏好线索：用户原话（两层都关闭时不记）
+    turn = uuid.uuid4().hex         # 这一轮对话的编号：同时是用户消息在存档里的 id，助手改镜头与原话线索都带它
+    _pref_signal(_record_ask, user["id"], nid, text, lang, turn)      # 偏好线索：用户原话（两层都关闭时不记）
     # 有待确认的卡：先按「取消」处理（spec §7.2），再开新的一轮
-    return _assistant_stream(user, nid, where, lang, text, token, model, before=assistant_graph.cancel_pending)
+    return _assistant_stream(user, nid, where, lang, text, token, model, before=assistant_graph.cancel_pending,
+                             turn=turn)
 
 
 # 已接受过恢复的中断 (user_id, nid, 中断编号)：第一次恢复中途断开时存档里卡还待确认，再点一次也不能再跑

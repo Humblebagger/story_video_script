@@ -17,7 +17,7 @@ from pipeline import preference as P
 from safety import gate as safety_gate
 from server import public
 from server.auth import user_dir
-from server.messages import UserError
+from server.messages import UserError, msg, ref, with_ref
 from server.store import now_iso
 from server.usage import ensure_line_start
 
@@ -192,17 +192,23 @@ def _merge_into(rows: list, vid: str, shot_id: str, diff: dict, now: float) -> b
 
 
 def record_shot_edits(uid: str, nid: str, cid: str, vid: str, before: dict, after: dict,
-                      source: str = "manual", tool_call_id: Optional[str] = None) -> int:
-    """保存分镜后记镜头改动。source：manual 手改 / assistant 助手改（带 tool_call_id，不合并）/
-    undo 撤销（不记，并删去 tool_call_id 那次助手修改留下的记录）。返回新写入的条数。"""
+                      source: str = "manual", tool_call_id: Optional[str] = None,
+                      turn: Optional[str] = None) -> int:
+    """保存分镜后记镜头改动。source：manual 手改 / assistant 助手改（带 tool_call_id 与那一轮对话的 turn，不合并）/
+    undo 撤销（不记，并删去 tool_call_id 那次助手修改留下的记录；同一 turn 已没有保留着的镜头改动时，
+    那一轮的助手原话也一并删去）。返回新写入的条数。"""
     with _lock:
         if not _alive(uid, nid):
             return 0
         if source == "undo":
             rows = read_signals(uid, nid)
-            kept = [r for r in rows
-                    if not (tool_call_id and r.get("kind") == "shot_edit" and r.get("tool_call_id") == tool_call_id)]
-            if len(kept) != len(rows):
+            gone = [r for r in rows
+                    if tool_call_id and r.get("kind") == "shot_edit" and r.get("tool_call_id") == tool_call_id]
+            if gone:
+                kept = [r for r in rows if not any(r is g for g in gone)]
+                for t in {g.get("turn") for g in gone if g.get("turn")}:
+                    if not any(r.get("kind") == "shot_edit" and r.get("turn") == t for r in kept):
+                        kept = [r for r in kept if not (r.get("kind") == "assistant_ask" and r.get("turn") == t)]
                 _rewrite(uid, nid, kept)
             return 0
         changes = P.shot_changes(before, after)
@@ -215,6 +221,8 @@ def record_shot_edits(uid: str, nid: str, cid: str, vid: str, before: dict, afte
                 touched = _merge_into(rows, vid, shot_id, diff, now) or touched
             if diff:
                 extra = {"tool_call_id": tool_call_id} if tool_call_id else {}
+                if turn:
+                    extra["turn"] = turn
                 fresh.append(_row("shot_edit", cid=cid, vid=vid, shot_id=shot_id, changes=diff, source=source, **extra))
         if touched:
             _rewrite(uid, nid, [r for r in rows if r.get("kind") != "shot_edit" or r.get("changes")] + fresh)
@@ -242,19 +250,27 @@ def record_take(uid: str, nid: str, cid: str, vid: str, item: dict) -> None:
                                 takes=len(own), picked=own.index(chosen) + 1)])
 
 
-def record_ask(uid: str, nid: str, text) -> None:
-    """助手收到的用户原话（最多 200 字）。两层偏好都关着时不记。"""
+def record_ask(uid: str, nid: str, text, turn: Optional[str] = None) -> None:
+    """助手收到的用户原话（最多 200 字），带那一轮对话的 turn（撤销时据此一并删去）。两层偏好都关着时不记。"""
     body = str(text or "").strip()[:P.ASK_MAX]
     with _lock:
         if body and (load(uid).get("enabled", True) or load(uid, nid).get("enabled", True)):
-            _append(uid, nid, [_row("assistant_ask", text=body)])
+            _append(uid, nid, [_row("assistant_ask", text=body, **({"turn": turn} if turn else {}))])
 
 
 # ---------- 手改、开关、建议 ----------
 
-def _check(text: str, uid: str, nid: Optional[str]) -> None:
-    if text:
+def _check(text: str, uid: str, nid: Optional[str], field: str) -> None:
+    """保存前的内容检查。被拦时换成 preference.save_blocked：说明是保存、是哪一段（field），类别与参考编号照旧。"""
+    if not text:
+        return
+    try:
         safety_gate.check_sync(text, {"stage": "preference", "user_id": uid, "novel_id": nid})
+    except safety_gate.SafetyBlocked as e:
+        m = e.as_msg() or {}
+        out = msg("preference.save_blocked", field=ref(f"preference.field.{field}"),
+                  category=(m.get("params") or {}).get("category"))
+        raise safety_gate.SafetyBlocked.from_msg(with_ref(out, m["ref"]) if m.get("ref") else out) from e
 
 
 def put_text(uid: str, nid: Optional[str], *, script, video=None, lang: Optional[str] = None) -> dict:
@@ -262,8 +278,8 @@ def put_text(uid: str, nid: Optional[str], *, script, video=None, lang: Optional
     作品层的两段文字作为一个整体；用户层忽略 video。内容检查在锁外（可能要等模型几秒）。"""
     script = P.clean_text(script, P.SCRIPT_MAX)
     video = P.clean_text(video, P.VIDEO_MAX) if nid else ""
-    _check(script, uid, nid)
-    _check(video, uid, nid)
+    _check(script, uid, nid, "script")
+    _check(video, uid, nid, "video")
 
     def fn(state: dict) -> None:
         state.update(script=script, source="manual", suggestion=None, updated_at=now_iso())

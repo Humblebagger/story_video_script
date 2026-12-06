@@ -1652,9 +1652,24 @@
     "params": [],
     "zh": "整理偏好时出了点问题，之后会自动重试"
   },
+  "preference.field.script": {
+    "params": [],
+    "zh": "转换用"
+  },
+  "preference.field.video": {
+    "params": [],
+    "zh": "画面短句"
+  },
   "preference.no_suggestion": {
     "params": [],
     "zh": "现在没有可采纳的建议"
+  },
+  "preference.save_blocked": {
+    "params": [
+      "field",
+      "category"
+    ],
+    "zh": "偏好文字不符合使用规范，未保存（{field}；类别：{category}）"
   },
   "preference.storage_failed": {
     "params": [],

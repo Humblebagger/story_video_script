@@ -127,9 +127,9 @@ def confirm_view(it) -> dict:
 
 
 def stream(agent, config: dict, payload, hide: Optional[str] = None,
-           user_id: Optional[str] = None, where: str = "assistant") -> Iterator[dict]:
+           user_id: Optional[str] = None, where: str = "assistant", turn: Optional[str] = None) -> Iterator[dict]:
     """跑一轮，逐个产出事件。payload 是用户的文字，或恢复用的 Command。客户端断开时调用方停止迭代即可。"""
-    inp = {"messages": [HumanMessage(payload)]} if isinstance(payload, str) else payload
+    inp = {"messages": [HumanMessage(payload, id=turn)]} if isinstance(payload, str) else payload
     try:
         for mode, chunk in agent.stream(inp, config, stream_mode=["messages", "updates"]):
             if mode == "messages":

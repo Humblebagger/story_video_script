@@ -33,14 +33,16 @@ DOC = json.loads((ROOT / "tests" / "real_text_yao" / "output_merged.json").read_
 # 夹具里每个 SHxxx 后半段在各集都重复；把第一个镜头改成唯一的编号，才能测「编号后半段」
 DOC["episodes"][0]["shots"][0]["id"] = "E01-SH901"
 saves: list = []
+save_turns: list = []     # 每次保存带的对话轮次编号
 save_meta: list = []      # 每次保存的 (来源, 工具调用编号)
 check = {"ok": True, "warnings": []}
 
 
 def fake_ops(uid):
-    def version_save(user, nid, cid, vid, doc, source="manual", tool_call_id=None):
+    def version_save(user, nid, cid, vid, doc, source="manual", tool_call_id=None, turn=None):
         saves.append((cid, vid))
         save_meta.append((source, tool_call_id))
+        save_turns.append(turn)
         novels.update_version_result(uid, nid, cid, vid, doc, verification={}, status="succeeded")
         return {"id": vid, "status": "succeeded"}
     A.ops.update(version_check=lambda user, nid, cid, vid, doc: dict(check), version_save=version_save)
@@ -88,7 +90,7 @@ def main() -> int:
                                  "where": {"chapter_id": c1}, **extra}}
 
     # 1. 改镜头：出卡（对比、编号后半段、没变化的不列），确认前不保存；应用后保存；撤销数据只含改动的镜头
-    C = cfg()
+    C = cfg(turn="T-turn")
     edits = [{"shot_id": short, "field": "action", "value": "新的画面"},
              {"shot_id": sid, "field": "duration_sec", "value": 7},
              {"shot_id": sid, "field": "shot_size", "value": first["shot_size"]}]
@@ -111,6 +113,7 @@ def main() -> int:
     u = m.artifact["undo"]
     assert u["kind"] == "shots" and list(u["shots"]) == [sid] and u["shots"][sid]["before"] == first
     assert save_meta[-1] == ("assistant", "s1"), "助手保存带上来源与工具调用编号（偏好线索按它撤销）"
+    assert save_turns[-1] == "T-turn", "助手保存还带上这一轮对话的编号（撤销时一并删助手原话）"
     print("1. 改镜头并应用 ✓")
 
     # 2. 撤销：写回；再撤销（已经是改前的样子）被拒

@@ -75,7 +75,7 @@ def main() -> int:
                        (N, {"script": "禁写", "video": "好"})):
         r = c.put(path, headers=H, json=body)
         d = r.json()["detail"]
-        assert r.status_code == 422 and d["code"] == "safety.blocked" and d["ref"], r.text
+        assert r.status_code == 422 and d["code"] == "preference.save_blocked" and d["ref"], r.text
         assert d["params"]["category"] == {"t": "ref", "code": "safety.category.sexual"}
     assert c.get(N, headers=H).json()["script"] == "多用近景", "被拦不保存"
     gate._make_chat = lambda: (_ for _ in ()).throw(RuntimeError("down"))

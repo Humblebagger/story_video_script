@@ -193,7 +193,8 @@ def shots_edit(config: RunnableConfig, tool_call_id: Annotated[str, InjectedTool
     ok, card, plan = _ask_edit(build, _resuming(config, tool_call_id))
     if not ok:
         return _done("用户放弃了，没有改", card, "rejected")
-    r = _op("version_save", user, nid, card["chapter_id"], card["version_id"], plan["doc"], "assistant", tool_call_id)
+    r = _op("version_save", user, nid, card["chapter_id"], card["version_id"], plan["doc"], "assistant", tool_call_id,
+            (config.get("configurable") or {}).get("turn"))
     tail = "，复验没通过，这一版标成了草稿" if r.get("status") == "draft_invalid" else ""
     return _done(f"已应用 {len(card['diff'])} 处修改{tail}；用户可以在卡上撤销", card, "approved",
                  {"kind": "edit", "chapter_id": card["chapter_id"], "version_id": card["version_id"]}, plan["undo"])

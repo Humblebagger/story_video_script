@@ -66,7 +66,7 @@ def main() -> int:
             S.put_text(U, nid, **bad)
             raise AssertionError("应当被拦")
         except gate.SafetyBlocked as e:
-            assert e.code == "safety.blocked" and e.ref
+            assert e.code == "preference.save_blocked" and e.ref
     assert S.load(U, nid)["script"] == "只改一段", "被拦不保存"
     u = S.put_text(U, None, script="整体慢节奏", video="用户层没有这一段")
     assert u["script"] == "整体慢节奏" and "video" not in u and u["source"] == "manual"

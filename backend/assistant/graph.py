@@ -114,10 +114,20 @@ class NullModel(BaseChatModel):
         raise RuntimeError("NullModel 不应被调用")  # i18n: internal
 
 
+def last_turn(agent, config: dict) -> Optional[str]:
+    """存档里最后一条用户消息的 id（这一轮对话的编号）；没有给 None。恢复被中断的一轮时用它。"""
+    try:
+        msgs = agent.get_state(config).values.get("messages") or []
+    except Exception:  # noqa: BLE001  读不出来就当没有：偏好线索少一个编号，不影响对话
+        return None
+    return next((m.id for m in reversed(msgs) if isinstance(m, HumanMessage) and m.id), None)
+
+
 def run_config(user_id: str, nid: str, where: Optional[dict], lang: str, callbacks: Optional[list] = None,
-               resume_tool_call: Optional[str] = None) -> dict:
+               resume_tool_call: Optional[str] = None, turn: Optional[str] = None) -> dict:
     cfg = {"configurable": {**store.THREAD, "user_id": user_id, "novel_id": nid,
-                            "where": dict(where or {}), "lang": lang, "resume_tool_call": resume_tool_call},
+                            "where": dict(where or {}), "lang": lang, "resume_tool_call": resume_tool_call,
+                            "turn": turn},
            "recursion_limit": RECURSION_LIMIT}
     if callbacks:
         cfg["callbacks"] = callbacks
