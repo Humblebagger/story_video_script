@@ -259,6 +259,19 @@ def part_clips(doc):
                                      rewrite=fake.rewrite_prompt)[0]
         assert silent.audio is False
         print("9. 请求组装 ✓")
+        # 9b. 画面偏好短句：只在组装请求时追加到提示词末尾；不传时请求与以前逐字一致
+        line = "\n画面偏好（镜头自身已写明的设定优先）："
+        reqp, _ = compose.request_for(doc, session, clip_row, keyframes={kf_shot: png}, relay_frame=None,
+                                      caps=caps, rewrite=fake.rewrite_prompt,
+                                      pref_video="冷色调，慢推 {ref:C01}@图片1")
+        assert reqp.prompt == built[1]["prompt"] + line + "冷色调，慢推", reqp.prompt[-60:]
+        assert reqp.pref_video_hash == compose.pref_hash("冷色调，慢推") and len(reqp.pref_video_hash) == 16
+        assert req.pref_video_hash is None and req.prompt == built[1]["prompt"]
+        assert compose.pref_line("") == "" and compose.pref_line("  ") == "" and compose.pref_hash(None) is None
+        assert compose.pref_line("甲\n乙") == line + "甲 乙", "压成一行"
+        assert compose.pref_line("长" * 500) == line + "长" * 120
+        assert compose.pref_hash("甲") != compose.pref_hash("乙")
+        print("9b. 画面偏好短句 ✓")
 
 
 def part_style(doc):

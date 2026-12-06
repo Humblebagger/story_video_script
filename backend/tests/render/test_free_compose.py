@@ -173,6 +173,13 @@ def main() -> int:
     assert e.code == "film.free_invalid.ref_changed"
     assert compose.free_ref_names(doc, n9) == names
     print("9. 检查凭据 ✓")
+    # 10. 画面偏好短句：作为最后一行（各参考行之后）；检查文本不含它，名称凭据照常生效
+    reqp, _ = compose.request_for_free(doc, SESSION, n9, keyframes={}, tail_frame=None, caps=caps,
+                                       rewrite=lambda t: t, style=None, names=names, pref_video="冷色调，慢推")
+    assert reqp.prompt == text + "\n画面偏好（镜头自身已写明的设定优先）：冷色调，慢推", reqp.prompt
+    assert compose.free_check_text(n9, names) == text, "检查文本不变"
+    assert reqp.pref_video_hash == compose.pref_hash("冷色调，慢推") and req.pref_video_hash is None
+    print("10. 画面偏好短句 ✓")
 
     print("\nALL PASS")
     return 0

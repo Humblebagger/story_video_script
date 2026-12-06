@@ -67,6 +67,10 @@ def main() -> int:
     assert set(v["options"]) == {"resolutions", "rate_note", "tiers"} and not P.find_vendor_words(v)
     assert view["provider"] == "minimax" and "video_url" in view["clips"][0]["attempts"][0], "不改入参"
     print("film_view ✓")
+    assert "pref_video_hash" in P.ATTEMPT_KEYS
+    shown = P._attempt({"state": "running", "task_id": "cgt-9", "pref_video_hash": "ab12cd34ef567890"})
+    assert shown["pref_video_hash"] == "ab12cd34ef567890"
+    print("尝试白名单含 pref_video_hash ✓")
 
     # 7. 旧数据经出口后的样子
     m = P.public_msg({"code": "film.minimax.insufficient_balance", "params": {}, "message": "视频服务（MiniMax）账户余额不足…"})

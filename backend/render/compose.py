@@ -41,6 +41,24 @@ def strip_placeholders(text: str) -> str:
         text = cleaned
 
 
+PREF_PREFIX = "\n画面偏好（镜头自身已写明的设定优先）："
+PREF_MAX = 120
+
+
+def pref_line(video) -> str:
+    """作品层的视频画面短句 → 追加在提示词末尾的一行；空的给空串。
+    保存时已截断、去占位符、过内容检查；这里再去一次占位符、压成一行、截断，保证不打乱参考图编号。
+    这一行不进指纹、不进内容检查的 hash，也不写回会话。"""
+    text = " ".join(strip_placeholders(str(video or "")).split())[:PREF_MAX]
+    return PREF_PREFIX + text if text else ""
+
+
+def pref_hash(video) -> Optional[str]:
+    """附加的那一行的短 hash（记在该次尝试上，界面据此标「已附加画面偏好」）；没有附加为 None。"""
+    line = pref_line(video)
+    return hashlib.sha256(line.encode("utf-8")).hexdigest()[:16] if line else None
+
+
 def image_count(item: dict) -> int:
     """一段（或自由节点）请求里的图片张数：参考位（含风格图）加首帧。
 
@@ -448,8 +466,10 @@ class FreeInvalid(UserError, Exception):
 
 def request_for(doc: dict, session: dict, clip: dict, *, keyframes: dict, relay_frame,
                 caps, rewrite, cps: float = DEFAULT_SPEECH_CPS,
-                style: Optional[dict] = None) -> tuple:
+                style: Optional[dict] = None, pref_video: Optional[str] = None) -> tuple:
     """按已保存的分镜重建这一段的厂商请求。返回 (ClipRequest, 实际使用的首帧来源或 None)。
+
+    pref_video：作品层的视频画面短句，追加在提示词末尾；不计入指纹。
 
     relay_frame：上一段采用那次的尾帧文件（没有就是 None，此时不带首帧照常提交）。
     """
@@ -469,10 +489,11 @@ def request_for(doc: dict, session: dict, clip: dict, *, keyframes: dict, relay_
         refs.insert(0, RefImage(FIRST, "first_frame", image))
         image = None
     aspect = (doc.get("meta") or {}).get("video", {}).get("aspect_ratio", "9:16")
-    req = ClipRequest(prompt=c["prompt"], model=session["model"], duration=c["duration"],
+    req = ClipRequest(prompt=c["prompt"] + pref_line(pref_video), model=session["model"], duration=c["duration"],
                       resolution=session["resolution"], aspect=aspect,
                       audio=session["audio_mode"] != "silent" and caps.native_audio,
-                      refs=refs, first_frame=image, style_ref=c["style_hash"])
+                      refs=refs, first_frame=image, style_ref=c["style_hash"],
+                      pref_video_hash=pref_hash(pref_video))
     return req, used
 
 
@@ -499,7 +520,8 @@ def free_check_text(node: dict, names: dict) -> str:
 
 
 def request_for_free(doc: dict, session: dict, node: dict, *, keyframes: dict, tail_frame,
-                     caps, rewrite, style: Optional[dict] = None, names: Optional[dict] = None) -> tuple:
+                     caps, rewrite, style: Optional[dict] = None, names: Optional[dict] = None,
+                     pref_video: Optional[str] = None) -> tuple:
     """自由节点 → 厂商请求。返回 (ClipRequest, 实际使用的首帧来源或 None)。
 
     node["prompt"] 只是正文；这里按 refs 顺序补【首帧】/【参考】行再整体改写，占位符编号与请求里
@@ -553,10 +575,14 @@ def request_for_free(doc: dict, session: dict, node: dict, *, keyframes: dict, t
     for sl in slots:
         lines.append(free_ref_line(sl["asset_id"], sl["text"]))
         refs.append(RefImage(sl["asset_id"], sl["role"], sl["source"]))
+    extra = pref_line(pref_video)
+    if extra:
+        lines.append(extra.lstrip("\n"))        # 最后一行：各参考行之后，再整体交给 rewrite
     aspect = (doc.get("meta") or {}).get("video", {}).get("aspect_ratio", "9:16")
     req = ClipRequest(prompt=rewrite("\n".join(lines)), model=session["model"], duration=node["duration"],
                       resolution=session["resolution"], aspect=aspect,
                       audio=session["audio_mode"] != "silent" and caps.native_audio,
                       refs=refs, first_frame=image,
-                      style_ref=style["hash"] if style and STYLE_ID in (node.get("refs") or []) else None)
+                      style_ref=style["hash"] if style and STYLE_ID in (node.get("refs") or []) else None,
+                      pref_video_hash=pref_hash(pref_video))
     return req, used

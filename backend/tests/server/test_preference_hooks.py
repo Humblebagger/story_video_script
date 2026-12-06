@@ -225,6 +225,18 @@ def main() -> int:
     S.set_enabled(uid, None, True)
     print("7. 转换注入 ✓")
 
+    # 8. 出片请求带上作品层的画面短句；这一层关掉后不带
+    S.put_text(uid, nid, script="多用近景", video="冷色调，慢推")
+    s3 = render_session.load(root)
+    c0 = s3["clips"][0]
+    req, _ = app_mod._render_request(root, s3, c0)
+    assert req.prompt == c0["prompt"] + "\n画面偏好（镜头自身已写明的设定优先）：冷色调，慢推" and req.pref_video_hash
+    S.set_enabled(uid, nid, False)
+    req, _ = app_mod._render_request(root, s3, c0)
+    assert req.prompt == c0["prompt"] and req.pref_video_hash is None
+    S.set_enabled(uid, nid, True)
+    print("8. 出片请求带画面短句 ✓")
+
     print("\nALL PASS")
     return 0
 

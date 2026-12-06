@@ -599,13 +599,16 @@ def begin_submit(root, clip_id: str, expect_prompt_hash: Optional[str] = None) -
 
 
 def submitted(root, clip_id: str, task_id: str, first_frame_used: Optional[str],
-              style_ref: Optional[str] = None, images: Optional[int] = None) -> None:
+              style_ref: Optional[str] = None, images: Optional[int] = None,
+              pref_video_hash: Optional[str] = None) -> None:
     with mutate(root) as s:
         c = _item(s, clip_id)
         c["attempts"][-1].update(task_id=task_id, state="running", first_frame_used=first_frame_used,
                                  style_ref=style_ref)
         if images is not None:
             c["attempts"][-1]["images"] = int(images)
+        if pref_video_hash:
+            c["attempts"][-1]["pref_video_hash"] = pref_video_hash     # 这次提交附加了画面偏好短句
         c["state"] = "running"
 
 

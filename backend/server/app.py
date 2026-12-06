@@ -1188,21 +1188,28 @@ def _style_for(uid: str, nid: str) -> Optional[dict]:
 
 
 def _render_request(root, s: dict, clip: dict):
-    """出片线程提交前：剧本段按已保存的分镜与关键帧重建厂商请求；自由节点按它存的正文与参考组装。"""
+    """出片线程提交前：剧本段按已保存的分镜与关键帧重建厂商请求；自由节点按它存的正文与参考组装。
+    作品层偏好开着且有视频画面短句时，附在提示词末尾（不进指纹、不进内容检查的 hash，保存时已检查过）。"""
     o = s["owner"]
     record = novels.get_version(o["user_id"], o["nid"], o["cid"], o["vid"])
     provider = render_providers.get_video(s["provider"])
     kfs = _keyframe_paths(o["user_id"], o["nid"], o["cid"], o["vid"])
     style = _style_for(o["user_id"], o["nid"])
+    try:
+        pref = preference_store.video_phrase(o["user_id"], o["nid"])
+    except Exception as e:  # noqa: BLE001  读不到偏好不能挡住出片：按没有偏好提交
+        log.warning("读取画面偏好失败 %s", type(e).__name__)  # i18n: internal
+        pref = ""
     if render_session.is_free(clip["id"]):
         return render_compose.request_for_free(
             record.get("result") or {}, s, clip, keyframes=kfs, tail_frame=render_free.tail_frame(root, s, clip),
             caps=provider.caps(s["model"]), rewrite=provider.rewrite_prompt, style=style,
-            names=clip.get("safety_proof"))      # 检查时的资产名称凭据（内容检查关闭时为 None，按版本现读）
+            names=clip.get("safety_proof"),      # 检查时的资产名称凭据（内容检查关闭时为 None，按版本现读）
+            pref_video=pref)
     return render_compose.request_for(
         record.get("result") or {}, s, clip,
         keyframes=kfs, relay_frame=render_session.relay_frame(root, s, clip),
-        caps=provider.caps(s["model"]), rewrite=provider.rewrite_prompt, style=style)
+        caps=provider.caps(s["model"]), rewrite=provider.rewrite_prompt, style=style, pref_video=pref)
 
 
 def _render_submitted(root, s: dict, clip: dict) -> None:

@@ -56,6 +56,8 @@ def dump(compose, FakeVideo, rewrite_refs, doc: dict, workdir: Path, *, strip_ne
                             dct.pop("style_ref", None)
                             if dct.get("images") is None:   # 计费新字段的缺省值不属于旧请求；非 None 必须进比对
                                 dct.pop("images", None)
+                            if dct.get("pref_video_hash") is None:   # 偏好短句的新字段，缺省值不属于旧请求；非 None 必须进比对
+                                dct.pop("pref_video_hash", None)
                         items.append({"clip": r, "req": dct, "used": used})
                     text = _canon(items).replace(str(workdir), "KF")
                     items = json.loads(text)

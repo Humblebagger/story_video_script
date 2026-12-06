@@ -69,6 +69,7 @@ class ClipRequest:
     first_frame: Optional[str] = None          # 首帧图，格式同 RefImage.source
     style_ref: Optional[str] = None            # 带上的风格图哈希（没带为 None）
     images: Optional[int] = None               # 只用于计费：提交时实际发出的图片张数（submit 不读）
+    pref_video_hash: Optional[str] = None      # 附加的画面偏好短句的短 hash（没附加为 None；submit 不读）
 
 
 @dataclass

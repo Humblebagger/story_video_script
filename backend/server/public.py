@@ -19,7 +19,7 @@ GENERIC = "common.failed_generic"
 _REF_RE = re.compile(r"[0-9A-Z]{1,16}")
 # 尝试里可以给普通用户的字段（白名单：新增字段默认不下发）
 ATTEMPT_KEYS = ("state", "cost_cny", "file", "last_frame", "at", "fingerprint", "first_frame_used",
-                "style_ref", "free_id", "late", "cancelled_at", "settled_at", "images")
+                "style_ref", "free_id", "late", "cancelled_at", "settled_at", "images", "pref_video_hash")
 
 
 def redact(text) -> str:

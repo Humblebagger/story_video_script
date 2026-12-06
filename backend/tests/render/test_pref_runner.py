@@ -88,6 +88,39 @@ def main() -> int:
     assert clip(root2, firsts2[1])["state"] == "queued" and seen == []
     print("3. 等检查时不计 ✓")
 
+    # 4. 画面偏好短句：只进厂商请求；会话里的提示词与指纹不变；尝试上记 pref_video_hash；检查凭据照常通过
+    PREF = "冷色调，慢推"
+
+    def builder_pref(r, sess_now, c):
+        return compose.request_for(doc, sess_now, c, keyframes={}, relay_frame=sess.relay_frame(r, sess_now, c),
+                                   caps=fake.caps(sess_now["model"]), rewrite=fake.rewrite_prompt, style=None,
+                                   pref_video=PREF)
+
+    root4, firsts4 = session("v4")
+    x = firsts4[0]
+    prompt, fp = clip(root4, x)["prompt"], clip(root4, x)["fingerprint"]
+    checked = []
+
+    def check(_r, _s, c):
+        checked.append(c["prompt"])
+        return "pass"
+
+    r4 = Runner(builder_pref, sleep=lambda _s: None, safety_check=check)
+    sent = len(fake.submitted)
+    sess.queue_run(root4, [x])
+    r4.watch(root4)
+    r4.tick()
+    cx = clip(root4, x)
+    assert cx["state"] == "running", "提交凭据比的是会话里存的提示词：附加偏好短句不会让提交被拒"
+    assert len(fake.submitted) == sent + 1
+    assert fake.submitted[-1].prompt == prompt + "\n画面偏好（镜头自身已写明的设定优先）：" + PREF
+    assert checked == [prompt] and cx["prompt"] == prompt, "内容检查与会话里看到的都是不含偏好短句的提示词"
+    assert cx["attempts"][-1]["pref_video_hash"] == compose.pref_hash(PREF) and cx["fingerprint"] == fp
+    again = sess.build(root4, doc, owner={**OWNER, "vid": "v4"}, patch={}, keyframes={}, allow_in_flight=True)
+    assert next(c for c in again["clips"] if c["id"] == x)["fingerprint"] == fp, "偏好不进指纹：已出片段不会过期"
+    assert "pref_video_hash" not in clip(root, a)["attempts"][-1], "没附加偏好的尝试没有这个字段"
+    print("4. 画面偏好短句 ✓")
+
     print("\nALL PASS")
     return 0
 
