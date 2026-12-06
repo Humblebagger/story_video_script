@@ -118,7 +118,7 @@ export const enAdmin: AdminMessages = {
     empty: 'No blocked content', emptyHint: 'Conversions, renders and voice-overs stopped by the content policy are logged here.',
     cols: { time: 'Time', user: 'User', where: 'Novel / chapter', stage: 'Stage', category: 'Category', reason: 'Reason',
             excerpt: 'Excerpt', hits: 'Hits', ref: 'Reference', action: 'Action' },
-    stage: { convert: 'Conversion', video: 'Render', tts: 'Voice-over' },
+    stage: { convert: 'Conversion', video: 'Render', tts: 'Voice-over', preference: 'Preferences' },
     release: 'Release', confirm: 'Confirm release', cancel: 'Cancel',
     released: 'Released ({by})', refused: 'Refused by the model service; a release has no effect', cleared: '(cleared)',
   },

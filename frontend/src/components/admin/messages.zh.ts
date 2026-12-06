@@ -117,7 +117,7 @@ export const zhAdmin = {
     empty: '没有拦截记录', emptyHint: '被内容限制拦下的转换、出片与配音会记在这里。',
     cols: { time: '时间', user: '用户', where: '作品 / 章节', stage: '阶段', category: '类别', reason: '理由',
             excerpt: '摘录', hits: '次数', ref: '编号', action: '操作' },
-    stage: { convert: '转换', video: '出片', tts: '配音' },
+    stage: { convert: '转换', video: '出片', tts: '配音', preference: '偏好' },
     release: '放行', confirm: '确认放行', cancel: '取消',
     released: '已放行（{by}）', refused: '模型服务拒绝，放行无效', cleared: '（已清空）',
   },

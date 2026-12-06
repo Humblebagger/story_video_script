@@ -1346,6 +1346,7 @@ export const en: BaseMessages = {
       droppedList: ' (dropped for going over the limit: {list})',
       missingList: ' (no image; text description only: {list})',
       firstFrame: 'First frame: {v}',
+      prefAttached: 'Look preference appended (take {list})',
       attemptN: 'Take {n}',
       play: 'Play',
       chosenTip: 'The chosen take',

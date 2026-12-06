@@ -1340,6 +1340,7 @@ export const zh = {
       droppedList: '（超出名额被裁：{list}）',
       missingList: '（没有图、只写文字描述：{list}）',
       firstFrame: '首帧：{v}',
+      prefAttached: '已附加画面偏好（第 {list} 次）',
       attemptN: '第 {n} 次',
       play: '播放',
       chosenTip: '采用的这一次',

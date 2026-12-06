@@ -43,6 +43,10 @@ export const freeNodes = (s: FilmSession) => s.free ?? []
 /** 剧本段或自由节点有在排队 / 生成中的 */
 export const anyInFlight = (s: FilmSession) => s.clips.some(inFlight) || freeNodes(s).some(inFlight)
 
+/** 附加过画面偏好短句的那几次尝试（从 1 起的序号）：详情里在提示词下方标出来，看到的提示词加这一句才是发出去的 */
+export const prefAttempts = (attempts: FilmAttempt[]): number[] =>
+  attempts.flatMap((a, i) => (a.pref_video_hash ? [i + 1] : []))
+
 /** 采用的那一次（成功且有文件）；没有就 null */
 export function chosenAttempt(c: { chosen: number | null; attempts: FilmAttempt[] }): FilmAttempt | null {
   const a = c.chosen === null ? undefined : c.attempts[c.chosen]

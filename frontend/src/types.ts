@@ -751,6 +751,8 @@ export interface FilmAttempt {
   first_frame_used: string | null
   /** 这次实际带上的风格图哈希（没带为 null） */
   style_ref?: string | null
+  /** 这次提交附加了作品层的画面偏好短句（值是那一行的短 hash；没附加则没有这个字段） */
+  pref_video_hash?: string | null
   /** 自由节点生成后复制进剧本段的那次：来自哪个节点（花费记在节点上，这里为 0） */
   free_id?: string
   /** 用户不等了之后才出结果的那次：已计费、可采用，不会自动采用 */

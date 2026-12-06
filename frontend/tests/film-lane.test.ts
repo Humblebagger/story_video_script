@@ -5,7 +5,7 @@ import { buildTimeline } from '../src/timeline'
 import {
   anyInFlight, batchSummary, cancelKind, chosenAttempt, clipOffset, clipSpans, copyIndex, firstFrameText, fmtWait,
   laneKind, laneText, laneTitle, mainAction, needsConfirm, playableAttempt, pollDelay, POLL_FAST_MS, POLL_SLOW_MS,
-  precheck, slotsNeeded, spanAt, tailSources, waitedSec, waitLine, clockOffset,
+  precheck, prefAttempts, slotsNeeded, spanAt, tailSources, waitedSec, waitLine, clockOffset,
 } from '../src/film'
 import { filmStateText } from '../src/labels'
 import { setCurrentLocale } from '../src/i18n/core'
@@ -219,6 +219,16 @@ const session = (clips: FilmClip[], over: Partial<FilmSession> = {}): FilmSessio
   must(filmStateText(checking) === en.srv.film.safety_checking, '英文')
   setCurrentLocale('zh')
   console.log('内容检查中 ✓')
+}
+
+// 已附加画面偏好：哪几次尝试带了偏好短句（从 1 起的序号）；文案中英文都有、不含厂商名
+{
+  const withPref: FilmAttempt = { ...ok, pref_video_hash: 'ab12cd34ef567890' }
+  must(JSON.stringify(prefAttempts([ok, withPref, { ...ok, pref_video_hash: null }, withPref])) === '[2,4]', '第 2、4 次')
+  must(prefAttempts([]).length === 0 && prefAttempts([ok]).length === 0, '没附加的不列')
+  must(zh.film.panel.prefAttached === '已附加画面偏好（第 {list} 次）', `中文文案，实为 ${zh.film.panel.prefAttached}`)
+  must(en.film.panel.prefAttached.includes('{list}'), '英文文案带占位')
+  console.log('已附加画面偏好 ✓')
 }
 
 console.log('\nALL PASS')

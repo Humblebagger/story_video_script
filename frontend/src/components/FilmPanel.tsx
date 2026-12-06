@@ -17,7 +17,7 @@ import { MoneyConfirm } from '@/components/common/MoneyConfirm'
 import { useI18n } from '@/i18n/core'
 import { formatMsg, itemError } from '@/i18n/serverMsg'
 import { hintFor, useTierHint, useWithHint } from '../adminHints'
-import { anyInFlight, batchSummary, firstFrameText, inFlight, mainAction, playableAttempt, precheck } from '../film'
+import { anyInFlight, batchSummary, firstFrameText, inFlight, mainAction, playableAttempt, precheck, prefAttempts } from '../film'
 import type { Film } from '../useFilm'
 import { ComposePanel } from './ComposePanel'
 import { rememberOpener } from '../playerFocus'
@@ -399,6 +399,11 @@ function ClipDetail({ c, s, film, blocked, onPickShot, onPlay, onCancel }: {
         <summary>{t('film.panel.promptSum')}</summary>
         <pre className="film__prompt">{c.prompt}</pre>
       </details>
+      {prefAttempts(c.attempts).length > 0 && (
+        <p className="film__line" data-testid="pref-attached">
+          {t('film.panel.prefAttached', { list: prefAttempts(c.attempts).join(sep) })}
+        </p>
+      )}
       <p className="film__line">
         {t('film.panel.refs', { list: c.refs.length ? c.refs.join(sep) : t('film.panel.none') })}
         {!!c.dropped_refs.length && <span className="film__dim">{t('film.panel.droppedList', { list: c.dropped_refs.join(sep) })}</span>}
@@ -477,6 +482,11 @@ function FreeDetail({ n, s, film }: { n: FilmFreeNode; s: FilmSession; film: Fil
       </header>
       {itemError(n, locale) && <p className="tlc__kferr" data-testid="detail-error">{withHint(itemError(n, locale), hintFor(n.error_msg?.code, tierHint(s.tier), null))}</p>}
       <pre className="film__prompt">{n.prompt || t('film.panel.none')}</pre>
+      {prefAttempts(n.attempts).length > 0 && (
+        <p className="film__line" data-testid="pref-attached">
+          {t('film.panel.prefAttached', { list: prefAttempts(n.attempts).join(sep) })}
+        </p>
+      )}
       <p className="film__line">{t('film.panel.refs', { list: n.refs.length ? n.refs.join(sep) : t('film.panel.none') })}</p>
       <p className="film__line">{t('film.panel.firstFrame', { v: firstFrameText({ first_frame: n.first_frame, frame_mode: null }) })}</p>
       {!!n.attempts.length && (
