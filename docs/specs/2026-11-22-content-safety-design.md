@@ -112,9 +112,10 @@
 
 - 接口（仅管理员；`test_vendor_guard.py` 中进 `EXEMPT` 并写理由「管理接口」）：
   - `GET /admin/safety/blocks?status=&days=&ref=`：拦截列表（时间、用户名、作品、章节或片段、阶段、类别、理由、摘录、次数、状态），支持按编号查。查看记审计 `view_safety_blocks`。
-  - `POST /admin/safety/blocks/{id}/release`：放行 → 状态 released，结论缓存该 hash 改为 pass 且 `released: true`；审计 `release_safety_block`。category=unspecified 且来自模型拒答的记录不可放行（409）。
+  - `POST /admin/safety/blocks/{id}/release`：放行 → 状态 released，结论缓存该 hash 改为 pass 且 `released: true`；审计 `release_safety_block`。category=unspecified 且来自模型拒答的记录不可放行（409）。放行 stage=convert 的记录时另记一条章节级放行 `(用户, 作品, 章节, 放行时间)`（持久化）：出片线程判定该章版本的分镜提示词时，若版本在放行之后没有被编辑过（`edited_at` 为空或早于放行时间），且提示词没有命中词表（分类器判拦或尚无结论都算），直接按通过处理并写入缓存；词表命中、放行后编辑过的版本、自由节点（正文是手写的）照常检查。
 - 后台错误页按编号查询时，若 `/admin/errors/{ref}` 无此编号，前端再查拦截列表（`?ref=`），找到则跳到「内容拦截」页对应行。
-- 前端后台新增「内容拦截」页（`AdminNav` 加一项，带未放行计数）：列表、放行按钮（二次确认），按钮旁说明「放行后需用户重新发起转换或出片」。
+- 前端后台新增「内容拦截」页（`AdminNav` 加一项，带未放行计数）：列表、放行按钮（二次确认），按钮旁说明「放行后需用户重新发起转换或出片」，并注明转换阶段的放行同时适用于该章未改动版本的出片。
+- 拦截摘录：词表命中时以命中词为中心截取（共不超过 300 字）；模型分类时分类器 JSON 带可选 `quote`（原文原样摘出、不超过 60 字，只用来定位、不单独保存），在被拦那一段里找到就以它为中心截取，找不到或不是字符串就取该段开头 300 字。
 
 ## 5. 前端（用户侧）
 

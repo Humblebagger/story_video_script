@@ -205,6 +205,90 @@ def main() -> int:
         os.environ["STORYBOARD_SAFETY"] = "0"
     print("7b. 只分类一次 ✓")
 
+    # 7c. 章节级放行（M2）：转换阶段放行后，该章未编辑版本的段落提示词按通过处理；编辑过、词表命中、自由节点照常
+    from safety import store as sstore
+    from server import novels as novels_mod
+    sstore._reset_for_test()
+    os.environ["STORYBOARD_SAFETY"] = "1"
+    real_get, real_make = novels_mod.get_version, gate._make_chat
+    vrec = {"edited_at": None, "result": {}}
+    novels_mod.get_version = lambda u, n, c, v: vrec
+    verdicts, made7c = [], []
+
+    def make7c():
+        made7c.append(1)
+        out = json.dumps({"blocked": True, "category": "sexual", "reason": "r"})
+        return ChatInvoker(Settings(api_key="k", transport_retries=0), chat=FakeChat(responses=[out]))
+    gate._make_chat = make7c
+    OWN = {"user_id": "u", "nid": "n", "cid": "c", "vid": "v"}
+
+    def settle():
+        for _ in range(500):
+            if not gate.pending():
+                return
+            __import__("time").sleep(0.01)
+    try:
+        item = dict(clip(root, a), prompt="一段会被分类器拦的提示词七c")
+        sn = sess.load(root)
+        assert app_mod._render_safety(root, sn, item) == "wait"      # 没放行：照常分类并被拦
+        settle()
+        try:
+            app_mod._render_safety(root, sn, item)
+            raise AssertionError("应被拦")
+        except gate.SafetyBlocked as e:
+            first_ref = e.ref
+        # 管理员放行章节原文的转换记录
+        bid = sstore.record_block("章节原文七c", category="sexual", reason="r", ctx=dict(OWN, user_id="u", novel_id="n",
+                                  chapter_id="c", version_id="v", stage="convert"))
+        sstore.release(bid, "admin")
+        # 放行前就被拦、已写进缓存的同一段提示词：放行后未编辑版本也通过
+        assert app_mod._render_safety(root, sn, item) == "pass"
+        fresh = dict(item, prompt="从未检查过的提示词七c")
+        n0 = len(made7c)
+        assert app_mod._render_safety(root, sn, fresh) == "pass" and len(made7c) == n0, "尚无结论也直接通过、不调分类器"
+        assert gate.lookup(fresh["prompt"], {"stage": "video"}) == ("pass",), "写入了缓存"
+        # 编辑过（放行之后）：照常检查
+        vrec["edited_at"] = "2999-01-01T00:00:00+00:00"
+        edited = dict(item, prompt="编辑后新的提示词七c")
+        assert app_mod._render_safety(root, sn, edited) == "wait"
+        settle()
+        try:
+            app_mod._render_safety(root, sn, edited)
+            raise AssertionError("编辑过的版本应照常检查")
+        except gate.SafetyBlocked:
+            pass
+        vrec["edited_at"] = "2000-01-01T00:00:00+00:00"           # 早于放行时间：仍算未编辑
+        assert app_mod._render_safety(root, sn, dict(item, prompt="另一段七c")) == "pass"
+        # 词表命中照拦
+        vrec["edited_at"] = None
+        try:
+            app_mod._render_safety(root, sn, dict(item, prompt="他在写制毒配方"))
+            raise AssertionError("词表命中应拦")
+        except gate.SafetyBlocked:
+            pass
+        # 自由节点不享受
+        free = {"id": sess.FREE_PREFIX + "7c", "prompt": "自由节点七c的正文", "refs": []}
+        assert app_mod._render_safety(root, sn, free) == "wait"
+        settle()
+        try:
+            app_mod._render_safety(root, sn, free)
+            raise AssertionError("自由节点应照常检查")
+        except gate.SafetyBlocked:
+            pass
+        # 别的章节不受影响
+        other = dict(item, prompt="别的章节七c")
+        osn = dict(sn, owner=dict(sn["owner"], cid="c2"))
+        assert app_mod._render_safety(root, osn, other) == "wait"
+        settle()
+        # 重启后仍有效（只丢内存、从盘重读）
+        sstore._reset_for_test()
+        assert sstore.chapter_released_at("u", "n", "c") is not None
+        assert app_mod._render_safety(root, sn, dict(item, prompt="重启后七c")) == "pass"
+    finally:
+        novels_mod.get_version, gate._make_chat = real_get, real_make
+        os.environ["STORYBOARD_SAFETY"] = "0"
+    print("7c. 章节级放行 ✓")
+
     # 8. 检查绑定快照（I1）：检查通过之后、begin_submit 之前正文被改并重新排队 → 不提交未检查的文本，下一轮重新检查
     tmp4 = tempfile.TemporaryDirectory()
     root4 = Path(tmp4.name) / "users" / "u" / "novels" / "n" / "chapters" / "c" / "render" / "v"

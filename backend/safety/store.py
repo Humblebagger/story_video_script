@@ -1,7 +1,8 @@
 """结论缓存与拦截记录（spec §2.4）。
 
 verdicts.json：文本 hash → 结论（pass / block）。全站共享：只按文本 hash，不分用户。
-blocks.json：拦截记录（管理员在后台看、放行）与已删范围：{"rows": [...], "purged_scopes": [[用户, 作品], [用户, 作品, 章节]]}。
+blocks.json：拦截记录（管理员在后台看、放行）、已删范围与章节级放行：
+{"rows": [...], "purged_scopes": [[用户, 作品], [用户, 作品, 章节]], "chapter_releases": [[用户, 作品, 章节, 放行时间]]}。
 旧格式（整份是记录列表）照常读入，已删范围为空。
 两份都是整份 JSON、原子写；一把模块级锁管读改写；内存里留一份，进程内只读盘一次。
 """
@@ -33,6 +34,7 @@ log = logging.getLogger("safety.store")
 _lock = threading.RLock()
 _verdicts: Optional[dict] = None
 _blocks: Optional[list] = None
+_creleases: Optional[dict] = None   # 章节级放行：(用户, 作品, 章节) → 放行时间（转换阶段的放行，下游出片的未编辑版本用）
 _scopes: Optional[set] = None       # 已删范围：(用户, 作品) / (用户, 作品, 章节)；迟到写入不留摘录与理由
 _last_cleanup = 0.0
 
@@ -71,18 +73,23 @@ def _write(path, data) -> None:
 
 def _load() -> None:
     """两份文件一起读进内存，并对账：记录已放行而结论缓存里不是放行通过的，补成放行通过。"""
-    global _verdicts, _blocks, _scopes
-    if _verdicts is not None and _blocks is not None and _scopes is not None:
+    global _verdicts, _blocks, _scopes, _creleases
+    if _verdicts is not None and _blocks is not None and _scopes is not None and _creleases is not None:
         return
     v = _read(VERDICTS_FILE, {})
     b = _read(BLOCKS_FILE, [])
     if isinstance(b, dict):
-        rows, scopes = b.get("rows"), b.get("purged_scopes")
+        rows, scopes, crs = b.get("rows"), b.get("purged_scopes"), b.get("chapter_releases")
     else:
-        rows, scopes = b, []
+        rows, scopes, crs = b, [], []
     _verdicts = v if isinstance(v, dict) else {}
     _blocks = rows if isinstance(rows, list) else []
     _scopes = {tuple(x) for x in (scopes if isinstance(scopes, list) else []) if isinstance(x, list)}
+    _creleases = {}
+    for x in (crs if isinstance(crs, list) else []):
+        if isinstance(x, list) and len(x) == 4 and all(isinstance(i, str) for i in x):
+            k = (x[0], x[1], x[2])
+            _creleases[k] = max(x[3], _creleases.get(k, ""))
     fixed = False
     for r in _blocks:
         if r.get("status") != "released" or r.get("reason_code") == REFUSED:
@@ -96,7 +103,7 @@ def _load() -> None:
         try:
             _write(VERDICTS_FILE, _verdicts)
         except OSError:          # 补写失败不吞：丢掉内存、让下次访问重新读盘并再对账，直到写成功
-            _verdicts, _blocks, _scopes = None, None, None
+            _verdicts, _blocks, _scopes, _creleases = None, None, None, None
             raise
 
 
@@ -113,12 +120,12 @@ def _blocks_data() -> list:
 @contextmanager
 def _txn():
     """持锁的一次修改：任何一步失败（含写盘）就丢掉内存状态、下次从盘上重读，不留半截。"""
-    global _verdicts, _blocks, _scopes
+    global _verdicts, _blocks, _scopes, _creleases
     with _lock:
         try:
             yield
         except BaseException:
-            _verdicts, _blocks, _scopes = None, None, None
+            _verdicts, _blocks, _scopes, _creleases = None, None, None, None
             raise
 
 
@@ -133,7 +140,8 @@ def _scopes_data() -> set:
 
 def _save_blocks() -> None:
     rows = _blocks_data()
-    _write(BLOCKS_FILE, {"rows": rows, "purged_scopes": sorted(list(x) for x in _scopes_data())})
+    _write(BLOCKS_FILE, {"rows": rows, "purged_scopes": sorted(list(x) for x in _scopes_data()),
+                         "chapter_releases": sorted([*k, at] for k, at in _creleases.items())})
 
 
 def _purged(ctx: dict) -> bool:
@@ -147,9 +155,18 @@ def _purged(ctx: dict) -> bool:
 
 def _reset_for_test() -> None:
     """丢掉内存里的那份，下次从盘上重新读（测试用）。"""
-    global _verdicts, _blocks, _scopes
+    global _verdicts, _blocks, _scopes, _creleases
     with _lock:
-        _verdicts, _blocks, _scopes = None, None, None
+        _verdicts, _blocks, _scopes, _creleases = None, None, None, None
+
+
+def chapter_released_at(user_id, novel_id, chapter_id) -> Optional[str]:
+    """这一章的转换阶段被管理员放行的时间；没有放行过返回 None。"""
+    if not (user_id and novel_id and chapter_id):
+        return None
+    with _lock:
+        _load()
+        return _creleases.get((user_id, novel_id, chapter_id))
 
 
 def _evict(data: dict) -> None:
@@ -276,8 +293,14 @@ def release(block_id, admin_name: str) -> dict:
         if not (cur.get("verdict") == "pass" and cur.get("released")):
             data[row["hash"]] = {"verdict": "pass", "released": True, "policy": policy(), "at": now}
         _save_verdicts()
-        if row["status"] != "released":
+        changed = row["status"] != "released"
+        if changed:
             row.update(status="released", released_by=admin_name, released_at=now)
+        key = (row.get("user_id"), row.get("novel_id"), row.get("chapter_id"))
+        if row.get("stage") == "convert" and all(key) and _creleases.get(key, "") < now:
+            _creleases[key] = now           # 章节级放行：该章未改动版本的出片也按通过处理（持久化在 blocks.json）
+            changed = True
+        if changed:
             _save_blocks()
         result = _view(row)
     _cleanup_quietly()
@@ -321,6 +344,10 @@ def purge(user_id: str, novel_id: Optional[str] = None, chapter_id: Optional[str
     with _txn():
         if novel_id:
             _scopes_data().add((user_id, novel_id, chapter_id) if chapter_id else (user_id, novel_id))
+        _load()
+        for k in [k for k in _creleases if k[0] == user_id and (not novel_id or k[1] == novel_id)
+                  and (not chapter_id or k[2] == chapter_id)]:
+            del _creleases[k]
         for r in _blocks_data():
             if r.get("user_id") != user_id or (novel_id and r.get("novel_id") != novel_id) \
                     or (chapter_id and r.get("chapter_id") != chapter_id):

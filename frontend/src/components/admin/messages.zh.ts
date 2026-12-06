@@ -112,7 +112,7 @@ export const zhAdmin = {
   },
   safety: {
     refresh: '刷新', lookup: '查找', placeholder: '输入用户报来的编号',
-    hint: '摘录保留 90 天。放行后需用户重新发起转换或出片；同样的文本对所有用户都会通过。',
+    hint: '摘录保留 90 天。放行后需用户重新发起转换或出片；同样的文本对所有用户都会通过。转换阶段的放行同时适用于该章未改动版本的出片。',
     filter: { label: '按状态筛选', blocked: '未放行', released: '已放行', all: '全部' },
     empty: '没有拦截记录', emptyHint: '被内容限制拦下的转换、出片与配音会记在这里。',
     cols: { time: '时间', user: '用户', where: '作品 / 章节', stage: '阶段', category: '类别', reason: '理由',

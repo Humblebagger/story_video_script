@@ -1243,6 +1243,12 @@ def _render_safety(root, s: dict, clip: dict) -> str:
         text = render_compose.free_check_text(clip, names)
     else:
         text = clip.get("prompt") or ""
+        try:    # 章节级放行：该章转换阶段被放行、且版本放行后没改过 → 提示词按通过处理（自由节点正文是手写的，不适用）
+            edited_at = (novels.get_version(o["user_id"], o["nid"], o["cid"], o["vid"]) or {}).get("edited_at")
+            if safety_gate.chapter_pass(text, sctx, edited_at):
+                return "pass"
+        except Exception as e:  # noqa: BLE001  取不到版本就按普通检查走
+            log.warning("章节放行判定失败 %s", type(e).__name__)  # i18n: internal
     waiter = (o["user_id"], o["nid"], o["cid"], o["vid"], clip["id"])   # 同一个片段每轮都是同一个等待者（与 runner 的检查键一致）
     result = safety_gate.lookup(text, sctx, waiter)
     if result is None:

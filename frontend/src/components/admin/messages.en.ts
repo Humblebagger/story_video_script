@@ -113,7 +113,7 @@ export const enAdmin: AdminMessages = {
   },
   safety: {
     refresh: 'Refresh', lookup: 'Look up', placeholder: 'Reference reported by the user',
-    hint: 'Excerpts are kept for 90 days. After a release the user has to start the conversion or render again; the same text will pass for every user.',
+    hint: 'Excerpts are kept for 90 days. After a release the user has to start the conversion or render again; the same text will pass for every user. Releasing a conversion-stage record also covers rendering the unedited versions of that chapter.',
     filter: { label: 'Filter by status', blocked: 'Not released', released: 'Released', all: 'All' },
     empty: 'No blocked content', emptyHint: 'Conversions, renders and voice-overs stopped by the content policy are logged here.',
     cols: { time: 'Time', user: 'User', where: 'Novel / chapter', stage: 'Stage', category: 'Category', reason: 'Reason',

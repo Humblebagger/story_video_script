@@ -386,6 +386,28 @@ def main() -> int:
     assert store.find_block(later)["excerpt"] == "清理失败之后"
     print("20. 已删范围 ✓")
 
+    # 21. 章节级放行（M2）：只有转换阶段的放行记；持久化；删章节清掉
+    U2 = "b" * 12
+    cc = dict(CTX, user_id=U2, novel_id="nz", chapter_id="cz")
+    vid_row = store.record_block("出片阶段的拦截", category="drugs", reason="r", ctx=dict(cc, stage="video", clip_id="E01-C01"))
+    store.release(vid_row, "admin")
+    assert store.chapter_released_at(U2, "nz", "cz") is None, "出片阶段的放行不记章节级放行"
+    cv_row = store.record_block("转换阶段的拦截", category="drugs", reason="r", ctx=cc)
+    assert store.chapter_released_at(U2, "nz", "cz") is None
+    store.release(cv_row, "admin")
+    at = store.chapter_released_at(U2, "nz", "cz")
+    assert at and store.chapter_released_at(U2, "nz", "other") is None and store.chapter_released_at(U2, "nz", None) is None
+    store.release(cv_row, "admin")
+    assert store.chapter_released_at(U2, "nz", "cz") == at, "重复放行不改时间"
+    store._reset_for_test()
+    assert store.chapter_released_at(U2, "nz", "cz") == at, "重启后还在"
+    assert store.list_blocks(ref=cv_row)[0]["status"] == "released"
+    store.purge(U2, "nz", "cz")
+    assert store.chapter_released_at(U2, "nz", "cz") is None
+    store._reset_for_test()
+    assert store.chapter_released_at(U2, "nz", "cz") is None, "删章节后盘上也清掉"
+    print("21. 章节级放行 ✓")
+
     print("\nALL PASS")
     return 0
 
