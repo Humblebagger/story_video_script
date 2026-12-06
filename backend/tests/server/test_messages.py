@@ -277,6 +277,18 @@ def main() -> int:
         assert _m.registered(code), code
     assert _m.params_of("admin.safety.not_found") == ("ref",)
     print("内容限制消息登记 ✓")
+    # 偏好记忆的消息
+    from server import messages as _pm
+    assert _pm.msg("preference.no_suggestion")["message"] == "现在没有可采纳的建议"
+    assert _pm.msg("preference.failed")["message"] == "整理偏好时出了点问题，之后会自动重试"
+    assert _pm.msg("preference.bad_output")["message"] == "这次整理偏好没有得到可用的结果，之后会自动重试"
+    assert _pm.msg("preference.storage_failed")["message"] == "偏好暂时无法读写，请稍后再试"
+    assert _pm.msg("job.event.preference")["message"] == "已带入偏好（只在原文和创作限制没有规定时参考）"
+    assert not _pm.registered("preference"), "不登记前缀本身"
+    for code in ("preference.no_suggestion", "preference.failed", "preference.bad_output",
+                 "preference.storage_failed", "job.event.preference"):
+        assert _pm.params_of(code) == (), code
+    print("偏好记忆消息登记 ✓")
     print("\nALL PASS")
     return 0
 

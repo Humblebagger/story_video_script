@@ -1706,6 +1706,12 @@ export const en: BaseMessages = {
       },
       reason: { blocklist: 'Matched the blocklist', model_refused: 'The model service refused to process this text' },
     },
+    preference: {
+      no_suggestion: 'There is no suggestion to accept right now',
+      failed: 'Something went wrong while updating your preferences; it will be retried automatically',
+      bad_output: 'This preference update did not produce a usable result; it will be retried automatically',
+      storage_failed: 'Preferences are temporarily unavailable. Please try again later',
+    },
     verify: {
       gate: { blocked: 'The storyboard failed independent verification, so paid rendering is blocked' },
       finding: '{path}: {detail}',
@@ -1798,6 +1804,7 @@ export const en: BaseMessages = {
       crashed: 'Something went wrong during conversion. Please try again; if it keeps failing, contact the administrator',
       event: {
         safety_check: 'Checking the content against the usage policy…',
+        preference: 'Preferences applied (used only where the source text and creative rules are silent)',
         adopted: 'Adopted automatically as this chapter’s first successful version: {added} asset cards added, {merged} merged',
         archived: 'This chapter already has an adopted version, so this one is archived only; to use it, click “Adopt” in the version list',
         batch_start: 'Batch {batch}/{batches} ({chars} chars): generating…',

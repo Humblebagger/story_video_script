@@ -1692,6 +1692,12 @@ export const zh = {
       },
       reason: { blocklist: '命中词表', model_refused: '模型服务拒绝处理这段文本' },
     },
+    preference: {
+      no_suggestion: '现在没有可采纳的建议',
+      failed: '整理偏好时出了点问题，之后会自动重试',
+      bad_output: '这次整理偏好没有得到可用的结果，之后会自动重试',
+      storage_failed: '偏好暂时无法读写，请稍后再试',
+    },
     verify: {
       gate: { blocked: '分镜未通过独立验证，禁止进入付费渲染' },
       finding: '{path}: {detail}',
@@ -1784,6 +1790,7 @@ export const zh = {
       crashed: '转换时出现意外错误，请重试；仍失败请联系管理员',
       event: {
         safety_check: '正在检查内容是否符合使用规范…',
+        preference: '已带入偏好（只在原文和创作限制没有规定时参考）',
         adopted: '已自动采用为本章首个成功版本：资产库新增 {added} 张、合并 {merged} 张',
         archived: '本章已有采用版，这一版仅存档；要用它请在版本列表里点「采用」',
         batch_start: '批 {batch}/{batches}（{chars} 字符）：开始生成…',

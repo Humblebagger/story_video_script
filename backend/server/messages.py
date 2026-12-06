@@ -575,6 +575,12 @@ register("safety.category.extremism", "恐怖与极端主义")
 register("safety.category.unspecified", "不符合使用规范")
 register("safety.reason.blocklist", "命中词表")
 register("safety.reason.model_refused", "模型服务拒绝处理这段文本")
+
+# ---- 偏好记忆（spec 2026-11-22-preference-memory-design） ----
+register("preference.no_suggestion", "现在没有可采纳的建议")
+register("preference.failed", "整理偏好时出了点问题，之后会自动重试")
+register("preference.bad_output", "这次整理偏好没有得到可用的结果，之后会自动重试")
+register("preference.storage_failed", "偏好暂时无法读写，请稍后再试")
 # 转换任务
 register("job.not_found", "任务不存在（服务重启会清空任务表）")
 register("job.no_partial", "暂无已完成的批次可预览")
@@ -592,6 +598,7 @@ register("job.event.numbering", "编号接续本书此前章节：句子从 {uni
 register("job.event.safety_check", "正在检查内容是否符合使用规范…")
 register("job.event.memory", "注入长期记忆：人物状态 {lifecycle} 条、此前章节摘要 {synopses} 章{outline}、创作限制 {constraints} 条")
 register("job.event.with_outline", "、全书梗概")
+register("job.event.preference", "已带入偏好（只在原文和创作限制没有规定时参考）")
 register("job.event.normalized", "输入归一化：剔除 {n} 个零宽/BOM 噪声字符")
 register("job.event.split", "输入 {chars} 字符 → {batches} 批")
 register("job.event.batch_start", "批 {batch}/{batches}（{chars} 字符）：开始生成…")
