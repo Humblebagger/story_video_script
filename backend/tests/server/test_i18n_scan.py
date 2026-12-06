@@ -85,6 +85,7 @@ MODULES: dict = {
                       "assistant_resume", "assistant_undo", "assistant_history"},
     "safety/gate.py": None,
     "safety/store.py": None,
+    "server/preference_store.py": None,
 }
 
 
