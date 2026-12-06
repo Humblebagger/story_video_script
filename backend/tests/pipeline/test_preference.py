@@ -89,6 +89,53 @@ def main() -> int:
     assert len(P.clean_text("字" * 500, 120)) == 120 and P.clean_text(None, 10) == ""
     print("4. 文字清理 ✓")
 
+    # 5. 作品层整理：输出截断、去占位符、不打码（「火山」原样）；提示词带语言、说明 adopted_stats 分量低、不许写服务商名
+    good = json.dumps({"script": "偏好近景与推镜；火山场景用远景{ref:C01}", "video": "冷色调，慢推@图片1" + "长" * 200},
+                      ensure_ascii=False)
+    signals = [{"kind": "shot_edit", "shot_id": "E01-SH001", "changes": {"shot_size": ["wide", "close_up"]},
+                "ts": 1.0, "vid": "v1", "cid": "c1", "tool_call_id": "t1"}] * 3
+    chat, fake = chat_of(good)
+    out = P.summarize_novel(chat, signals, {"script": "旧偏好", "video": ""}, "en")
+    assert out["script"] == "偏好近景与推镜；火山场景用远景", out
+    assert len(out["video"]) == 120 and out["video"].startswith("冷色调，慢推长") and "@图片" not in out["video"]
+    sys_text, human = sent(fake, SystemMessage), sent(fake, HumanMessage)
+    assert "English" in sys_text and "adopted_stats" in sys_text and "分量低于" in sys_text and "服务商" in sys_text
+    assert "旧偏好" in human and "close_up" in human and "tool_call_id" not in human and '"ts"' not in human
+    assert len(fake.requests) == 1, "一次调用"
+    # 超过 400 条取最近 400 条；语言缺省中文
+    many = [{"kind": "take_chosen", "takes": 2, "picked": i} for i in range(450)]
+    chat, fake = chat_of(good)
+    P.summarize_novel(chat, many, {}, "zh")
+    human = sent(fake, HumanMessage)
+    assert '"picked": 49}' not in human and '"picked": 50}' in human and '"picked": 449}' in human
+    assert "简体中文" in sent(fake, SystemMessage)
+    print("5. 作品层整理 ✓")
+
+    # 6. 用户层整理：只出 script；带上各作品现有偏好与上一版
+    chat, fake = chat_of(json.dumps({"script": "整体偏好慢节奏" + "长" * 400}, ensure_ascii=False))
+    out = P.summarize_user(chat, signals, ["作品甲的偏好"], {"script": "上一版用户偏好"}, "zh")
+    assert set(out) == {"script"} and len(out["script"]) == 300
+    human = sent(fake, HumanMessage)
+    assert "作品甲的偏好" in human and "上一版用户偏好" in human and "close_up" in human
+    print("6. 用户层整理 ✓")
+
+    # 7. 非法输出一律 ValueError（调用方记 last_error）
+    for bad in ("不是 JSON", json.dumps({"script": ["x"]}), json.dumps({"script": ""}), "[1]",
+                json.dumps({"script": "好", "video": 3})):
+        chat, _ = chat_of(bad)
+        try:
+            P.summarize_novel(chat, signals, {}, "zh")
+        except ValueError:
+            continue
+        raise AssertionError(f"应当报错：{bad}")
+    chat, _ = chat_of(json.dumps({"script": "  "}))
+    try:
+        P.summarize_user(chat, signals, [], {}, "zh")
+        raise AssertionError("空的 script 应当报错")
+    except ValueError:
+        pass
+    print("7. 非法输出 ✓")
+
     print("\nALL PASS")
     return 0
 
