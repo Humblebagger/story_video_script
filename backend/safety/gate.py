@@ -171,7 +171,8 @@ def check_items_sync(items, ctx: dict) -> None:
 
 def chapter_pass(text, ctx: dict, edited_at) -> bool:
     """章节级放行（spec §4）：这一章的转换阶段被管理员放行过，且这个版本放行之后没有被编辑过
-    （edited_at 为空或早于放行时间），那么它的分镜提示词按通过处理并写入缓存。
+    （edited_at 为空或早于放行时间），那么它的分镜提示词按通过处理。
+    只在这一章范围内通过，不写全站共享的结论缓存（别的用户提交同文本仍照常检查）。
     词表命中仍然拦截（不在这里放行）；分类器判拦或尚无结论都算。返回是否按通过处理。"""
     body = normalize(text)
     if not enabled() or not body:
@@ -180,7 +181,6 @@ def chapter_pass(text, ctx: dict, edited_at) -> bool:
         at = store.chapter_released_at(ctx.get("user_id"), ctx.get("novel_id"), ctx.get("chapter_id"))
         if at is None or (edited_at and str(edited_at) >= at) or blocklist.find(body):
             return False
-        store.set_pass(text_hash(body))
     except OSError as e:
         log.warning("章节放行判定失败：%s", type(e).__name__)  # i18n: internal
         return False                     # 读写不了就按普通检查走，不放行

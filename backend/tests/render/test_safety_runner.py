@@ -246,7 +246,21 @@ def main() -> int:
         fresh = dict(item, prompt="从未检查过的提示词七c")
         n0 = len(made7c)
         assert app_mod._render_safety(root, sn, fresh) == "pass" and len(made7c) == n0, "尚无结论也直接通过、不调分类器"
-        assert gate.lookup(fresh["prompt"], {"stage": "video"}) == ("pass",), "写入了缓存"
+        assert gate.lookup(fresh["prompt"], {"stage": "video"}) is None, "章节放行是范围内的通过，不写全站结论缓存"
+        # 别的用户 / 别的作品提交一字不差的提示词：照常检查（调分类器、被拦）；原用户仍按范围放行
+        for tag, who in (("甲", dict(sn["owner"], user_id="u2")), ("乙", dict(sn["owner"], nid="n2"))):
+            same = dict(item, prompt=f"同文本跨范围{tag}七c")
+            assert app_mod._render_safety(root, sn, same) == "pass"
+            n1 = len(made7c)
+            osn2 = dict(sn, owner=who)
+            assert app_mod._render_safety(root, osn2, same) == "wait"
+            settle()
+            assert len(made7c) == n1 + 1, "分类器被调用"
+            try:
+                app_mod._render_safety(root, osn2, same)
+                raise AssertionError("别人的同文本应被拦")
+            except gate.SafetyBlocked:
+                pass
         # 编辑过（放行之后）：照常检查
         vrec["edited_at"] = "2999-01-01T00:00:00+00:00"
         edited = dict(item, prompt="编辑后新的提示词七c")
