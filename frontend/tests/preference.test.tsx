@@ -175,9 +175,9 @@ const last = () => calls[calls.length - 1]
 
 // 6. 「线索还不够」：到数了但用户动作不足才显示；整理失败按代码显示
 {
-  novel = base({ gen_count: 100, next_at: 100, video: '', enough: false })
+  novel = base({ gen_count: 100, next_at: 100, video: '', enough: false, signals: 3, signals_missing: 2 })
   await mount(<PreferencePanel nid="n1" />)
-  must(byId('pref-progress')!.textContent === '已生成 100/100 · 线索还不够', `到数但不够，实为 ${byId('pref-progress')!.textContent}`)
+  must(byId('pref-progress')!.textContent === '已生成 100/100 · 线索还不够（还差 2 条）', `到数但不够，实为 ${byId('pref-progress')!.textContent}`)
   novel = base({ gen_count: 100, next_at: 100, video: '', enough: true })
   await mount(<PreferencePanel nid="n1" />)
   must(!text().includes('线索还不够'), '够了不显示')
@@ -185,6 +185,43 @@ const last = () => calls[calls.length - 1]
   await mount(<PreferencePanel nid="n1" />)
   must(byId('pref-error')!.textContent === zh.srv.preference.bad_output, `整理失败的提示，实为 ${byId('pref-error')?.textContent}`)
   console.log('6. 进度与失败提示 ✓')
+
+  // 6b. 状态提示：开着已过阈值且够数 -> 整理中；关着已过阈值 -> 不会整理；没到数不显示；英文
+  novel = base({ gen_count: 120, next_at: 100, video: '', enough: true, signals: 8, signals_missing: 0 })
+  await mount(<PreferencePanel nid="n1" />)
+  must(byId('pref-progress')!.textContent === '已生成 120/100 · 整理中或将在下次生成时整理', `整理中，实为 ${byId('pref-progress')!.textContent}`)
+  novel = base({ gen_count: 120, next_at: 100, video: '', enough: true, enabled: false })
+  await mount(<PreferencePanel nid="n1" />)
+  must(byId('pref-progress')!.textContent === '已生成 120/100 · 已关闭，不会整理；重新打开后下次生成即整理', `关着，实为 ${byId('pref-progress')!.textContent}`)
+  novel = base({ gen_count: 40, next_at: 100, video: '', enough: true, enabled: false })
+  await mount(<PreferencePanel nid="n1" />)
+  must(byId('pref-progress')!.textContent === '已生成 40/100', '没到数：只显示进度')
+  novel = base({ gen_count: 120, next_at: 100, video: '', enough: false, signals_missing: 3 })
+  await mount(<PreferencePanel nid="n1" />, 'en')
+  must(byId('pref-progress')!.textContent === 'Generated 120/100 · Not enough signals yet (3 more needed)', `英文不够，实为 ${byId('pref-progress')!.textContent}`)
+  novel = base({ gen_count: 120, next_at: 100, video: '', enough: true })
+  await mount(<PreferencePanel nid="n1" />, 'en')
+  must(byId('pref-progress')!.textContent === 'Generated 120/100 · Tidying up, or will tidy on the next generation', `英文整理中，实为 ${byId('pref-progress')!.textContent}`)
+  novel = base({ gen_count: 120, next_at: 100, video: '', enough: true, enabled: false })
+  await mount(<PreferencePanel nid="n1" />, 'en')
+  must(byId('pref-progress')!.textContent === 'Generated 120/100 · Off, so nothing is tidied; turn it on and the next generation will tidy', `英文关着，实为 ${byId('pref-progress')!.textContent}`)
+  console.log('6b. 状态提示 ✓')
+
+  // 6c. 窗口重新获得焦点时再读一次（不轮询）；输入框有没保存的修改时不覆盖
+  novel = base({ gen_count: 37, next_at: 100, video: '' })
+  await mount(<PreferencePanel nid="n1" />)
+  const n0 = calls.length
+  novel = base({ gen_count: 38, next_at: 100, video: '' })
+  await act(async () => { win.dispatchEvent(new win.Event('focus') as unknown as Event) })
+  await settle()
+  must(calls.length === n0 + 1 && last().method === 'GET', `焦点回来读一次，实为 ${calls.length - n0} 次`)
+  must(byId('pref-progress')!.textContent === '已生成 38/100', '进度更新')
+  await typeIn(area('pref-script'), '改了一半')
+  novel = base({ gen_count: 39, next_at: 100, video: '' })
+  await act(async () => { win.dispatchEvent(new win.Event('focus') as unknown as Event) })
+  await settle()
+  must(byId('pref-progress')!.textContent === '已生成 39/100' && area('pref-script').value === '改了一半', '进度更新、输入保留')
+  console.log('6c. 焦点刷新 ✓')
 }
 
 // 7. 保存被内容检查拦下：提示原因，输入的文字还在

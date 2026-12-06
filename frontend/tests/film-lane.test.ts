@@ -5,7 +5,7 @@ import { buildTimeline } from '../src/timeline'
 import {
   anyInFlight, batchSummary, cancelKind, chosenAttempt, clipOffset, clipSpans, copyIndex, firstFrameText, fmtWait,
   laneKind, laneText, laneTitle, mainAction, needsConfirm, playableAttempt, pollDelay, POLL_FAST_MS, POLL_SLOW_MS,
-  precheck, prefAttempts, slotsNeeded, spanAt, tailSources, waitedSec, waitLine, clockOffset,
+  precheck, prefAttempts, prefAttemptTitle, prefAttachedKey, slotsNeeded, spanAt, tailSources, waitedSec, waitLine, clockOffset,
 } from '../src/film'
 import { filmStateText } from '../src/labels'
 import { setCurrentLocale } from '../src/i18n/core'
@@ -228,6 +228,15 @@ const session = (clips: FilmClip[], over: Partial<FilmSession> = {}): FilmSessio
   must(prefAttempts([]).length === 0 && prefAttempts([ok]).length === 0, '没附加的不列')
   must(zh.film.panel.prefAttached === '已附加画面偏好（第 {list} 次）', `中文文案，实为 ${zh.film.panel.prefAttached}`)
   must(en.film.panel.prefAttached.includes('{list}'), '英文文案带占位')
+  // 悬停显示每次附加的那句话；英文单次用单数、多次用复数
+  const t1: FilmAttempt = { ...ok, pref_video_hash: 'aa', pref_video: '冷色调，慢推' }
+  const t3: FilmAttempt = { ...ok, pref_video_hash: 'bb', pref_video: '暖色调' }
+  must(prefAttemptTitle([ok, t1, ok, t3]) === '#2: 冷色调，慢推\n#4: 暖色调', `悬停文字，实为 ${prefAttemptTitle([ok, t1, ok, t3])}`)
+  must(prefAttemptTitle([ok, { ...ok, pref_video_hash: 'cc' }]) === '', '旧记录没有文本：不给悬停')
+  must(prefAttachedKey(1) === 'film.panel.prefAttached' && prefAttachedKey(2) === 'film.panel.prefAttachedMany', '单复数键')
+  must(en.film.panel.prefAttached === 'Look preference appended (take {list})'
+    && en.film.panel.prefAttachedMany === 'Look preference appended (takes {list})', '英文复数')
+  must(zh.film.panel.prefAttachedMany === zh.film.panel.prefAttached, '中文无复数')
   console.log('已附加画面偏好 ✓')
 }
 

@@ -47,6 +47,14 @@ export const anyInFlight = (s: FilmSession) => s.clips.some(inFlight) || freeNod
 export const prefAttempts = (attempts: FilmAttempt[]): number[] =>
   attempts.flatMap((a, i) => (a.pref_video_hash ? [i + 1] : []))
 
+/** 悬停提示：每次附加的那句话（「#序号：短句」逐行）；旧记录没存文本就给空串 */
+export const prefAttemptTitle = (attempts: FilmAttempt[]): string =>
+  attempts.flatMap((a, i) => (a.pref_video_hash && a.pref_video ? [`#${i + 1}: ${a.pref_video}`] : [])).join('\n')
+
+/** 「已附加画面偏好」的文案键：多次用复数形式（中文两条相同） */
+export const prefAttachedKey = (n: number) => (n > 1 ? 'film.panel.prefAttachedMany' : 'film.panel.prefAttached') as
+  'film.panel.prefAttached' | 'film.panel.prefAttachedMany'
+
 /** 采用的那一次（成功且有文件）；没有就 null */
 export function chosenAttempt(c: { chosen: number | null; attempts: FilmAttempt[] }): FilmAttempt | null {
   const a = c.chosen === null ? undefined : c.attempts[c.chosen]

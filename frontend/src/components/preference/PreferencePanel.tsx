@@ -1,6 +1,6 @@
 /** 偏好面板：用户层（不传 nid，放在「我的偏好」弹窗里）与作品层（传 nid，放在「剧情与记忆」页）共用。
  *  文字框可改可存、开关、建议卡（采纳 / 忽略）、进度、清空（二次确认）、收集说明。读取失败只显示一行原因，不抛。 */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { FormField } from '@/components/ui/form-field'
@@ -42,6 +42,19 @@ export function PreferencePanel({ nid }: { nid?: string }) {
       .then((s) => { if (alive) adopt(s) })
       .catch((e) => { if (alive) setFailed(errText(e)) })
     return () => { alive = false }
+  }, [nid, locale, adopt])
+
+  // 窗口重新获得焦点时再读一次（不轮询）；输入框里有没保存的修改时只更新状态、不动输入
+  const dirtyRef = useRef(false)
+  useEffect(() => {
+    let alive = true
+    const refresh = () => {
+      getPreference(nid)
+        .then((s) => { if (alive) adopt(s, dirtyRef.current) })
+        .catch(() => { /* 刷新失败保持现状 */ })
+    }
+    window.addEventListener('focus', refresh)
+    return () => { alive = false; window.removeEventListener('focus', refresh) }
   }, [nid, locale, adopt])
 
   const isDirty = (s: PreferenceState | null) =>
@@ -87,7 +100,12 @@ export function PreferencePanel({ nid }: { nid?: string }) {
   }
 
   const dirty = isDirty(state)
-  const waiting = state.gen_count >= state.next_at && !state.enough
+  dirtyRef.current = dirty
+  const pastAt = state.gen_count >= state.next_at
+  const status = !pastAt ? ''
+    : !state.enabled ? t('pref.statusOff')
+    : !state.enough ? (state.signals_missing ? t('pref.notEnoughN', { n: state.signals_missing }) : t('pref.notEnough'))
+    : t('pref.statusBusy')
   const sug = state.suggestion
   return (
     <div className="pref" data-testid={nid ? 'pref-novel' : 'pref-user'}>
@@ -137,7 +155,7 @@ export function PreferencePanel({ nid }: { nid?: string }) {
       )}
       <p className="lib__hint" data-testid="pref-progress">
         {t(nid ? 'pref.progressNovel' : 'pref.progressUser', { n: state.gen_count, m: state.next_at })}
-        {waiting ? ` · ${t('pref.notEnough')}` : ''}
+        {status ? ` · ${status}` : ''}
       </p>
       {state.last_error_msg && (
         <p className="text-xs text-destructive" data-testid="pref-error">{formatMsg(state.last_error_msg, locale)}</p>

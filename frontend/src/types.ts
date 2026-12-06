@@ -753,6 +753,8 @@ export interface FilmAttempt {
   style_ref?: string | null
   /** 这次提交附加了作品层的画面偏好短句（值是那一行的短 hash；没附加则没有这个字段） */
   pref_video_hash?: string | null
+  /** 这次实际附加的那句话（≤120 字，用户内容；旧记录没有） */
+  pref_video?: string | null
   /** 自由节点生成后复制进剧本段的那次：来自哪个节点（花费记在节点上，这里为 0） */
   free_id?: string
   /** 用户不等了之后才出结果的那次：已计费、可采用，不会自动采用 */
@@ -1164,4 +1166,6 @@ export interface PreferenceState {
   /** 用户动作线索条数，以及是否够整理 */
   signals: number
   enough: boolean
+  /** 距离够数还差几条用户动作线索 */
+  signals_missing?: number
 }

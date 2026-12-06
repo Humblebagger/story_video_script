@@ -17,7 +17,7 @@ import { MoneyConfirm } from '@/components/common/MoneyConfirm'
 import { useI18n } from '@/i18n/core'
 import { formatMsg, itemError } from '@/i18n/serverMsg'
 import { hintFor, useTierHint, useWithHint } from '../adminHints'
-import { anyInFlight, batchSummary, firstFrameText, inFlight, mainAction, playableAttempt, precheck, prefAttempts } from '../film'
+import { anyInFlight, batchSummary, firstFrameText, inFlight, mainAction, playableAttempt, precheck, prefAttachedKey, prefAttemptTitle, prefAttempts } from '../film'
 import type { Film } from '../useFilm'
 import { ComposePanel } from './ComposePanel'
 import { rememberOpener } from '../playerFocus'
@@ -400,8 +400,8 @@ function ClipDetail({ c, s, film, blocked, onPickShot, onPlay, onCancel }: {
         <pre className="film__prompt">{c.prompt}</pre>
       </details>
       {prefAttempts(c.attempts).length > 0 && (
-        <p className="film__line" data-testid="pref-attached">
-          {t('film.panel.prefAttached', { list: prefAttempts(c.attempts).join(sep) })}
+        <p className="film__line" data-testid="pref-attached" title={prefAttemptTitle(c.attempts) || undefined}>
+          {t(prefAttachedKey(prefAttempts(c.attempts).length), { list: prefAttempts(c.attempts).join(sep) })}
         </p>
       )}
       <p className="film__line">
@@ -483,8 +483,8 @@ function FreeDetail({ n, s, film }: { n: FilmFreeNode; s: FilmSession; film: Fil
       {itemError(n, locale) && <p className="tlc__kferr" data-testid="detail-error">{withHint(itemError(n, locale), hintFor(n.error_msg?.code, tierHint(s.tier), null))}</p>}
       <pre className="film__prompt">{n.prompt || t('film.panel.none')}</pre>
       {prefAttempts(n.attempts).length > 0 && (
-        <p className="film__line" data-testid="pref-attached">
-          {t('film.panel.prefAttached', { list: prefAttempts(n.attempts).join(sep) })}
+        <p className="film__line" data-testid="pref-attached" title={prefAttemptTitle(n.attempts) || undefined}>
+          {t(prefAttachedKey(prefAttempts(n.attempts).length), { list: prefAttempts(n.attempts).join(sep) })}
         </p>
       )}
       <p className="film__line">{t('film.panel.refs', { list: n.refs.length ? n.refs.join(sep) : t('film.panel.none') })}</p>
