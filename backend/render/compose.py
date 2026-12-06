@@ -53,6 +53,11 @@ def pref_line(video) -> str:
     return PREF_PREFIX + text if text else ""
 
 
+def pref_text(video) -> Optional[str]:
+    """实际附加的短句文本（去占位符、压成一行、截断后；没有附加为 None），记在尝试上供界面显示。"""
+    return " ".join(strip_placeholders(str(video or "")).split())[:PREF_MAX] or None
+
+
 def pref_hash(video) -> Optional[str]:
     """附加的那一行的短 hash（记在该次尝试上，界面据此标「已附加画面偏好」）；没有附加为 None。"""
     line = pref_line(video)
@@ -493,7 +498,7 @@ def request_for(doc: dict, session: dict, clip: dict, *, keyframes: dict, relay_
                       resolution=session["resolution"], aspect=aspect,
                       audio=session["audio_mode"] != "silent" and caps.native_audio,
                       refs=refs, first_frame=image, style_ref=c["style_hash"],
-                      pref_video_hash=pref_hash(pref_video))
+                      pref_video_hash=pref_hash(pref_video), pref_video=pref_text(pref_video))
     return req, used
 
 
@@ -584,5 +589,5 @@ def request_for_free(doc: dict, session: dict, node: dict, *, keyframes: dict, t
                       audio=session["audio_mode"] != "silent" and caps.native_audio,
                       refs=refs, first_frame=image,
                       style_ref=style["hash"] if style and STYLE_ID in (node.get("refs") or []) else None,
-                      pref_video_hash=pref_hash(pref_video))
+                      pref_video_hash=pref_hash(pref_video), pref_video=pref_text(pref_video))
     return req, used

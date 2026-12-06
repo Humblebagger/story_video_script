@@ -70,6 +70,8 @@ def main() -> int:
     assert "pref_video_hash" in P.ATTEMPT_KEYS
     shown = P._attempt({"state": "running", "task_id": "cgt-9", "pref_video_hash": "ab12cd34ef567890"})
     assert shown["pref_video_hash"] == "ab12cd34ef567890"
+    assert "pref_video" in P.ATTEMPT_KEYS
+    assert P._attempt({"state": "running", "pref_video": "冷色调，慢推 火山"})["pref_video"] == "冷色调，慢推 火山", "用户内容，不打码"
     print("尝试白名单含 pref_video_hash ✓")
 
     # 7. 旧数据经出口后的样子

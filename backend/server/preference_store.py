@@ -330,6 +330,7 @@ def view(uid: str, nid: Optional[str] = None) -> dict:
     err = state.get("last_error")
     out["last_error"], out["last_error_msg"] = public.error_pair({"error_msg": err}) if err else (None, None)
     out["signals"], out["enough"] = actions, actions >= P.MIN_USER_ACTIONS
+    out["signals_missing"] = max(0, P.MIN_USER_ACTIONS - actions)
     return out
 
 

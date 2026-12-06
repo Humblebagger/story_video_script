@@ -112,7 +112,7 @@ def main() -> int:
     J.bump(u2, n2)
     s = S.load(u2, n2)
     assert (s["gen_count"], s["next_at"], s["script"]) == (100, 100, "") and len(CALLS) == calls
-    assert S.view(u2, n2)["enough"] is False
+    assert S.view(u2, n2)["enough"] is False and S.view(u2, n2)["signals_missing"] == 1
     seed(u2, n2, 1)
     ANSWERS[:] = [GOOD_N]
     J.bump(u2, n2)

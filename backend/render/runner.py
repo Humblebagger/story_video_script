@@ -481,7 +481,8 @@ class Runner:
         try:
             sess.submitted(root, c["id"], tid, used, style_ref=getattr(req, "style_ref", None),
                            images=len(req.refs) + (1 if req.first_frame else 0),
-                           pref_video_hash=getattr(req, "pref_video_hash", None))
+                           pref_video_hash=getattr(req, "pref_video_hash", None),
+                           pref_video=getattr(req, "pref_video", None))
         except Exception:
             print(f"[render] 已提交但写回失败，任务 id {tid}（{root} {c['id']}），请到厂商控制台核对")
             raise

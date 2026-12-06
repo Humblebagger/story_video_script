@@ -178,6 +178,7 @@ def main() -> int:
                                        rewrite=lambda t: t, style=None, names=names, pref_video="冷色调，慢推")
     assert reqp.prompt == text + "\n画面偏好（镜头自身已写明的设定优先）：冷色调，慢推", reqp.prompt
     assert compose.free_check_text(n9, names) == text, "检查文本不变"
+    assert reqp.pref_video == "冷色调，慢推"
     assert reqp.pref_video_hash == compose.pref_hash("冷色调，慢推") and req.pref_video_hash is None
     print("10. 画面偏好短句 ✓")
 

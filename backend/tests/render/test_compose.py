@@ -266,6 +266,7 @@ def part_clips(doc):
                                       pref_video="冷色调，慢推 {ref:C01}@图片1")
         assert reqp.prompt == built[1]["prompt"] + line + "冷色调，慢推", reqp.prompt[-60:]
         assert reqp.pref_video_hash == compose.pref_hash("冷色调，慢推") and len(reqp.pref_video_hash) == 16
+        assert reqp.pref_video == "冷色调，慢推" and req.pref_video is None, "实际附加的短句文本（已去占位符）"
         assert req.pref_video_hash is None and req.prompt == built[1]["prompt"]
         assert compose.pref_line("") == "" and compose.pref_line("  ") == "" and compose.pref_hash(None) is None
         assert compose.pref_line("甲\n乙") == line + "甲 乙", "压成一行"

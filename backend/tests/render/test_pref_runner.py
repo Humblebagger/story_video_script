@@ -116,9 +116,10 @@ def main() -> int:
     assert fake.submitted[-1].prompt == prompt + "\n画面偏好（镜头自身已写明的设定优先）：" + PREF
     assert checked == [prompt] and cx["prompt"] == prompt, "内容检查与会话里看到的都是不含偏好短句的提示词"
     assert cx["attempts"][-1]["pref_video_hash"] == compose.pref_hash(PREF) and cx["fingerprint"] == fp
+    assert cx["attempts"][-1]["pref_video"] == PREF, "尝试上存实际附加的短句"
     again = sess.build(root4, doc, owner={**OWNER, "vid": "v4"}, patch={}, keyframes={}, allow_in_flight=True)
     assert next(c for c in again["clips"] if c["id"] == x)["fingerprint"] == fp, "偏好不进指纹：已出片段不会过期"
-    assert "pref_video_hash" not in clip(root, a)["attempts"][-1], "没附加偏好的尝试没有这个字段"
+    assert "pref_video_hash" not in clip(root, a)["attempts"][-1] and "pref_video" not in clip(root, a)["attempts"][-1], "没附加偏好的尝试没有这个字段"
     print("4. 画面偏好短句 ✓")
 
     print("\nALL PASS")
