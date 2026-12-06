@@ -23,10 +23,13 @@ export function PreferencePanel({ nid }: { nid?: string }) {
   const [video, setVideo] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const adopt = useCallback((s: PreferenceState) => {
+  /** 用服务器返回的状态更新界面；keepInput 为真时不动输入框（里面有没保存的修改） */
+  const adopt = useCallback((s: PreferenceState, keepInput = false) => {
     setState(s)
-    setScript(s.script)
-    setVideo(s.video ?? '')
+    if (!keepInput) {
+      setScript(s.script)
+      setVideo(s.video ?? '')
+    }
     setFailed('')
   }, [])
 
@@ -41,10 +44,15 @@ export function PreferencePanel({ nid }: { nid?: string }) {
     return () => { alive = false }
   }, [nid, locale, adopt])
 
-  const run = async (fn: () => Promise<PreferenceState>, done: string) => {
+  const isDirty = (s: PreferenceState | null) =>
+    !!s && (script !== s.script || (!!nid && video !== (s.video ?? '')))
+
+  /** keep：输入框里有没保存的修改时，开关、忽略建议这类操作只更新其他字段，不覆盖输入 */
+  const run = async (fn: () => Promise<PreferenceState>, done: string, keep = false) => {
+    const keepInput = keep && isDirty(state)
     setBusy(true)
     try {
-      adopt(await fn())
+      adopt(await fn(), keepInput)
       notice.ok(done)
     } catch (e) {
       notice.err(t('pref.failed'), errText(e))
@@ -70,7 +78,15 @@ export function PreferencePanel({ nid }: { nid?: string }) {
     )
   }
 
-  const dirty = script !== state.script || (!!nid && video !== (state.video ?? ''))
+  const accept = async () => {
+    if (isDirty(state)) {       // 采纳会覆盖输入框：有没保存的修改时先问
+      const ok = await ask({ title: t('pref.acceptOverwriteTitle'), body: t('pref.acceptOverwriteBody'), action: t('pref.accept') })
+      if (!ok) return
+    }
+    await run(() => acceptPreference(nid), t('pref.accepted'))
+  }
+
+  const dirty = isDirty(state)
   const waiting = state.gen_count >= state.next_at && !state.enough
   const sug = state.suggestion
   return (
@@ -78,7 +94,7 @@ export function PreferencePanel({ nid }: { nid?: string }) {
       <p className="lib__hint">{t(nid ? 'pref.descNovel' : 'pref.descUser')}</p>
       <label className="check">
         <Checkbox checked={state.enabled} disabled={busy} data-testid="pref-enabled"
-                  onChange={(e) => void run(() => setPreferenceEnabled(nid, e.target.checked), t('pref.saved'))} />
+                  onChange={(e) => void run(() => setPreferenceEnabled(nid, e.target.checked), t('pref.saved'), true)} />
         {t(nid ? 'pref.enableNovel' : 'pref.enableUser')}
       </label>
       <FormField label={t('pref.script')} hint={t('pref.scriptHint')} asLabel>
@@ -91,6 +107,7 @@ export function PreferencePanel({ nid }: { nid?: string }) {
                     onChange={(e) => setVideo(e.target.value)} />
         </FormField>
       )}
+      {dirty && <p className="lib__hint" data-testid="pref-dirty">{t('pref.unsaved')}</p>}
       <div className="pref__acts">
         <Button size="sm" disabled={busy || !dirty} data-testid="pref-save"
                 onClick={() => void run(() => putPreference(nid, nid ? { script, video } : { script }), t('pref.saved'))}>
@@ -108,11 +125,11 @@ export function PreferencePanel({ nid }: { nid?: string }) {
           {nid && sug.video && <p className="pref__suggest-video">{t('pref.suggestVideo', { text: sug.video })}</p>}
           <div className="pref__acts">
             <Button size="sm" disabled={busy} data-testid="pref-accept"
-                    onClick={() => void run(() => acceptPreference(nid), t('pref.accepted'))}>
+                    onClick={() => void accept()}>
               {t('pref.accept')}
             </Button>
             <Button size="sm" variant="ghost" disabled={busy} data-testid="pref-dismiss"
-                    onClick={() => void run(() => dismissPreference(nid), t('pref.dismissed'))}>
+                    onClick={() => void run(() => dismissPreference(nid), t('pref.dismissed'), true)}>
               {t('pref.dismiss')}
             </Button>
           </div>

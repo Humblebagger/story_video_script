@@ -282,7 +282,7 @@ console.log(`1. 建会话 → 成片泳道 ${film!.clips.length} 段 ✓`)
 
 // 2. 先试一段（¥5，不超过确认线）：不弹确认直接排队，横条变「生成中」
 await click(button('先试这一段'))
-must(calls.includes(`POST /clips/${first}/run {"expected_cny":5}`), '试段不弹确认，但带着界面显示的金额')
+must(calls.includes(`POST /clips/${first}/run {"expected_cny":5,"lang":"zh"}`), '试段不弹确认，但带着界面显示的金额')
 must(bar(first).classList.contains('tlc__clip--busy') && (bar(first).textContent ?? '').includes('生成中'),
      '横条变生成中')
 const queuedBtns = [...container.querySelectorAll('button')].map((b) => b.textContent ?? '')
@@ -314,7 +314,7 @@ nextConflict = 123.45
 await click(button('确认出片'))
 must(has('金额已变为 ¥123.45'), '金额变了要重新确认')
 await click(button('确认出片（¥123.45）'))
-must(calls[calls.length - 1] === 'POST /run {"expected_cny":123.45}', '再确认时带新金额')
+must(calls[calls.length - 1] === 'POST /run {"expected_cny":123.45,"lang":"zh"}', '再确认时带新金额')
 must(!has('确认出片') && film!.clips.filter((c) => c.state === 'queued').length === n, '剩余各段都排上队')
 console.log('5. 金额变动重新确认 ✓')
 
@@ -329,7 +329,7 @@ let before = calls.length
 await click(button('出这一段（约 ¥25.00）'))
 must(!calls.slice(before).some((c) => c.includes('/run')) && has('确认出片（¥25.00）'), '超过确认线先确认')
 await click(button('确认出片（¥25.00）'))
-must(calls.slice(before).includes(`POST /clips/${second}/run {"expected_cny":25}`), '确认后带金额')
+must(calls.slice(before).includes(`POST /clips/${second}/run {"expected_cny":25,"lang":"zh"}`), '确认后带金额')
 console.log('6. 单段超线先确认 ✓')
 
 // 7. 采用与静音：出过两次的段可以改用第 1 次；原声静音写回

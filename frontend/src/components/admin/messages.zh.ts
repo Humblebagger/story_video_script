@@ -121,7 +121,7 @@ export const zhAdmin = {
     release: '放行', confirm: '确认放行', cancel: '取消',
     released: '已放行（{by}）', refused: '模型服务拒绝，放行无效', cleared: '（已清空）',
   },
-  purpose: { convert: '转换', digest: '章后整理', safety: '内容检查' },
+  purpose: { convert: '转换', digest: '章后整理', safety: '内容检查', preference: '偏好整理' },
   action: {
     disable: '停用', enable: '启用', set_cap: '设月上限', reset_password: '重置密码',
     grant_admin: '设为管理员', revoke_admin: '取消管理员', update_pricing: '修改价格表', view_error_ref: '查看错误详情', view_job_debug: '查看调试日志',

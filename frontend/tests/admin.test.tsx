@@ -82,7 +82,13 @@ g.fetch = async (url: string, init?: { method?: string; body?: string }) => {
     return json({ user: u, daily, recent: [{ at: '2026-10-30T08:00:00+00:00', user_id: u.id,
       novel_id: 'n1', chapter_id: 'c1', version_id: 'v1', purpose: 'convert', model: 'claude-sonnet-5',
       ok: true, calls: 3, input: 1000, output: 2000, cache_read: 0, cache_write: 0, chars: 4000,
-      novel_title: '药', chapter_title: '第一章', cost_usd: 0.02 }] })
+      novel_title: '药', chapter_title: '第一章', cost_usd: 0.02 },
+      { at: '2026-10-30T09:00:00+00:00', user_id: u.id, novel_id: 'n1', chapter_id: null, version_id: null,
+        purpose: 'preference', model: 'claude-sonnet-5', ok: true, calls: 1, input: 100, output: 50,
+        cache_read: 0, cache_write: 0, chars: 0, novel_title: '药', chapter_title: null, cost_usd: 0.001 },
+      { at: '2026-10-30T09:30:00+00:00', user_id: u.id, novel_id: 'n1', chapter_id: null, version_id: null,
+        purpose: 'safety', model: 'claude-sonnet-5', ok: true, calls: 1, input: 100, output: 50,
+        cache_read: 0, cache_write: 0, chars: 0, novel_title: '药', chapter_title: null, cost_usd: 0.001 }] })
   }
   if (m && method === 'PATCH' && failPatch) return err(400, {
     code: 'admin.self_disable', params: {}, message: '不能停用自己' })
@@ -242,6 +248,7 @@ console.log('2. 用户：排序 / 搜索 / 金额 ✓')
 // 3. 详情与操作：停用带确认、改上限、重置密码（失败提示）、自己不能停用
 await click(container.querySelector('tbody tr.adm__row')!)
 must(text().includes('药 / 第一章') && text().includes('转换'), '详情显示最近用量与标题')
+must(text().includes('偏好整理') && text().includes('内容检查') && !text().includes('preference'), `用途显示中文名，实为 ${text().slice(-400)}`)
 await click(button('停用'))
 must((confirmDialog()?.textContent ?? '').includes('停用'), '停用应先确认')
 must(!calls.some((c) => c.startsWith('PATCH /admin/users/u-bob {"disabled"')), '确认前不发请求')

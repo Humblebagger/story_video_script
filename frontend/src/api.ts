@@ -172,12 +172,12 @@ export function deleteChapter(nid: string, cid: string) {
   return req<{ deleted: string }>(chapterPath(nid, cid), { method: 'DELETE' })
 }
 
-/** 转换本章 → 新版本。job_id 即版本 id，进度照旧走 /jobs */
+/** 转换本章 → 新版本。job_id 即版本 id，进度照旧走 /jobs。请求体带界面语言（偏好整理跟随它） */
 export function convertChapter(nid: string, cid: string,
                                opts: { overrides?: Partial<NovelParams>; strict?: boolean } = {}) {
   return req<{ job_id: string; version_id: string }>(
     `${chapterPath(nid, cid)}/versions`,
-    jsonPost({ overrides: opts.overrides ?? {}, strict: opts.strict ?? false }))
+    jsonPost(withLang({ overrides: opts.overrides ?? {}, strict: opts.strict ?? false })))
 }
 
 export function getVersion(nid: string, cid: string, vid: string): Promise<VersionRecord> {
@@ -275,7 +275,7 @@ export function deleteConstraint(nid: string, kid: string) {
 /* ---------- 偏好记忆：nid 不传是用户层（跨作品），传了是这部作品的镜头偏好 ---------- */
 
 const prefPath = (nid?: string) => (nid ? `${novelPath(nid)}/preference` : '/me/preference')
-/** 请求体都带界面语言：整理出的偏好文字跟随它 */
+/** 偏好、转换、出片的请求体都带界面语言：整理出的偏好文字跟随它 */
 const withLang = (body: Record<string, unknown> = {}) => ({ ...body, lang: currentLocale() })
 
 export function getPreference(nid?: string): Promise<PreferenceState> {
@@ -401,13 +401,13 @@ export function patchFilm(nid: string, cid: string, vid: string,
 export function runFilmClip(nid: string, cid: string, vid: string, clipId: string,
                             expectedCny?: number): Promise<FilmSession> {
   return req(`${filmPath(nid, cid, vid)}/clips/${enc(clipId)}/run`,
-             jsonPost(expectedCny === undefined ? {} : { expected_cny: expectedCny }))
+             jsonPost(withLang(expectedCny === undefined ? {} : { expected_cny: expectedCny })))
 }
 
 /** 批量出剩余各段：必须带确认金额，服务端重算不一致 409 */
 export function runFilmRest(nid: string, cid: string, vid: string,
                             expectedCny: number): Promise<FilmSession> {
-  return req(`${filmPath(nid, cid, vid)}/run`, jsonPost({ expected_cny: expectedCny }))
+  return req(`${filmPath(nid, cid, vid)}/run`, jsonPost(withLang({ expected_cny: expectedCny })))
 }
 
 /** 采用这一段的第几次 */
@@ -442,7 +442,7 @@ export function deleteFreeNode(nid: string, cid: string, vid: string, fid: strin
 export function runFreeNode(nid: string, cid: string, vid: string, fid: string,
                             expectedCny?: number): Promise<FilmSession> {
   return req(`${filmPath(nid, cid, vid)}/free/${enc(fid)}/run`,
-             jsonPost(expectedCny === undefined ? {} : { expected_cny: expectedCny }))
+             jsonPost(withLang(expectedCny === undefined ? {} : { expected_cny: expectedCny })))
 }
 
 /** 自由节点自身采用第几次 */

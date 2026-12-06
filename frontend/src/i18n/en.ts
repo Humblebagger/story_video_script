@@ -1468,7 +1468,10 @@ export const en: BaseMessages = {
     progressNovel: 'Generated {n}/{m}',
     notEnough: 'Not enough signals yet',
     aboutSum: 'What is collected',
-    about: 'We record: your edits to shots (duration, shot size, camera, time of day, weather, atmosphere, transition; text is cut to 40 characters), which take you picked when a clip was generated more than once, which version you adopted by hand, and what you said to the assistant (up to 200 characters each). When turned off, counting continues but nothing is summarised or added to prompts; when both levels are off, what you say to the assistant is no longer recorded. Clearing deletes the preference text and restarts the count.',
+    unsaved: 'Unsaved changes',
+    acceptOverwriteTitle: 'Accept the suggestion?',
+    acceptOverwriteBody: 'You have unsaved changes in the text boxes. Accepting will replace them with the suggestion.',
+    about: 'We record: your edits to shots (duration, shot size, camera, time of day, weather, atmosphere, transition; text is cut to 40 characters), which take you picked when a clip was generated more than once, which version you adopted by hand, and what you said to the assistant (up to 200 characters each). When turned off, we still record shot edits, take picks and adopted versions, but nothing is added to prompts or summarised; when both levels are off, what you say to the assistant is not recorded. Clearing differs by level: clearing the user level resets the count, stops reading earlier signals and erases what you said to the assistant in every novel; clearing the novel level deletes all signals of that novel. So clearing one level also changes how many signals the other level can see.',
   },
   srv: {
     common: { more_lines: '…not shown: {n} more', image_too_big: 'The image is empty or larger than {mb} MB', unknown: '{message}', internal: 'Something went wrong on the server. Please try again; if it keeps failing, contact the administrator.', failed_generic: 'That didn\'t work. Please try again; if it keeps failing, contact the administrator.' },
@@ -1750,6 +1753,8 @@ export const en: BaseMessages = {
       failed: 'Something went wrong while updating your preferences; it will be retried automatically',
       bad_output: 'This preference update did not produce a usable result; it will be retried automatically',
       storage_failed: 'Preferences are temporarily unavailable. Please try again later',
+      save_blocked: 'The preference text does not meet the usage rules and was not saved ({field}; category: {category})',
+      field: { script: 'for conversion', video: 'look phrase' },
     },
     verify: {
       gate: { blocked: 'The storyboard failed independent verification, so paid rendering is blocked' },

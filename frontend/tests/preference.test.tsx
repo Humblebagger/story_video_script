@@ -35,7 +35,7 @@ g.fetch = async (url: string, init?: { method?: string; body?: string }) => {
   const err = (status: number, detail: unknown) => ({
     ok: false, status, text: async () => JSON.stringify({ detail }), json: async () => ({ detail }) })
   const isNovel = path.startsWith('/novels/n1/preference')
-  if (!isNovel && !path.startsWith('/me/preference')) throw new Error(`桩后端未实现的路径: ${method} ${path}`)
+  if (!isNovel && !path.startsWith('/me/preference')) return json({})      // 转换与出片接口：只记请求，供第 10 节看请求体
   if (mode.down) return err(503, { code: 'preference.storage_failed', params: {}, message: '偏好暂时无法读写，请稍后再试' })
   const rest = path.replace(/^\/novels\/n1\/preference|^\/me\/preference/, '').replace(/\?.*$/, '')
   const get = () => (isNovel ? novel : me)
@@ -44,8 +44,10 @@ g.fetch = async (url: string, init?: { method?: string; body?: string }) => {
   if (rest === '' && method === 'GET') return json(get())
   if (rest === '' && method === 'PUT') {
     if (mode.blockSave) {
-      return err(422, { code: 'safety.blocked', params: { category: { t: 'ref', code: 'safety.category.sexual' } },
-                        message: '内容不符合使用规范，已拒绝生成（类别：色情）', ref: 'AB12CD34' })
+      return err(422, { code: 'preference.save_blocked',
+                        params: { field: { t: 'ref', code: 'preference.field.script' },
+                                  category: { t: 'ref', code: 'safety.category.sexual' } },
+                        message: '偏好文字不符合使用规范，未保存（转换用；类别：色情）', ref: 'AB12CD34' })
     }
     set({ ...both(body!.script, body!.video), source: 'manual', suggestion: null })
     return json(get())
@@ -191,7 +193,8 @@ const last = () => calls[calls.length - 1]
   await typeIn(area('pref-script'), '会被拦的文字')
   await click(byId('pref-save'))
   const n = notice.log[notice.log.length - 1]
-  must(n.kind === 'err' && (n.description ?? '').includes('内容不符合使用规范') && (n.description ?? '').includes('AB12CD34'),
+  must(n.kind === 'err' && (n.description ?? '').includes('偏好文字不符合使用规范，未保存') && (n.description ?? '').includes('转换用')
+    && (n.description ?? '').includes('AB12CD34') && !(n.description ?? '').includes('拒绝生成'),
     `拦截提示，实为 ${n.description}`)
   must(area('pref-script').value === '会被拦的文字', '输入不丢')
   mode.blockSave = false
@@ -229,6 +232,73 @@ const last = () => calls[calls.length - 1]
   must(calls.length === before + 1 && last().path === '/me/preference?lang=zh', '打开时才读取')
   must((win.document.body.textContent ?? '').includes('我的偏好'), '弹窗标题')
   console.log('9. 我的偏好入口 ✓')
+}
+
+// 10. 转换与出片请求带界面语言（整理出的偏好跟随它）
+{
+  const api = await import('../src/api')
+  await mount(<PreferencePanel nid="n1" />, 'en')
+  await api.convertChapter('n1', 'c1', {})
+  must(last().path === '/novels/n1/chapters/c1/versions' && last().body!.lang === 'en', `转换，实为 ${JSON.stringify(last())}`)
+  await api.runFilmClip('n1', 'c1', 'v1', 'S1')
+  must(last().path.endsWith('/clips/S1/run') && last().body!.lang === 'en', `出一段，实为 ${JSON.stringify(last())}`)
+  await api.runFilmClip('n1', 'c1', 'v1', 'S1', 12)
+  must(last().body!.lang === 'en' && last().body!.expected_cny === 12, '带金额时也带 lang')
+  await api.runFilmRest('n1', 'c1', 'v1', 30)
+  must(last().path.endsWith('/render/run') && last().body!.lang === 'en' && last().body!.expected_cny === 30, '批量出片')
+  await api.runFreeNode('n1', 'c1', 'v1', 'F01')
+  must(last().path.endsWith('/free/F01/run') && last().body!.lang === 'en', '自由节点')
+  console.log('10. 请求带语言 ✓')
+}
+
+// 11. 没保存的输入不丢：开关、忽略建议只更新其他字段，并提示有未保存的修改；采纳会覆盖，先二次确认
+{
+  me = base({ script: '服务器上的', source: 'manual', suggestion: { script: '建议：多用推镜', at: AT } })
+  await mount(<PreferencePanel />)
+  must(!byId('pref-dirty'), '没改动不提示')
+  await typeIn(area('pref-script'), '写了一半')
+  must(!!byId('pref-dirty') && byId('pref-dirty')!.textContent === zh.pref.unsaved, '改了就提示有未保存的修改')
+  const box = byId('pref-enabled') as unknown as HTMLInputElement
+  await act(async () => { box.click() })
+  await settle()
+  must(last().method === 'PATCH' && area('pref-script').value === '写了一半' && !!byId('pref-dirty'), '切开关不丢输入')
+  await click(byId('pref-dismiss'))
+  must(last().path.endsWith('/dismiss') && area('pref-script').value === '写了一半' && !byId('pref-suggestion'),
+    '忽略建议不丢输入，卡片收起')
+  me = base({ script: '服务器上的', source: 'manual', suggestion: { script: '建议：多用推镜', at: AT } })
+  await mount(<PreferencePanel />)
+  await typeIn(area('pref-script'), '又写了一半')
+  const n = calls.length
+  await click(byId('pref-accept'))
+  must(!!inDoc('confirm-dialog') && calls.length === n, '有未保存改动时采纳先二次确认')
+  await click(inDoc('confirm-cancel'))
+  must(calls.length === n && area('pref-script').value === '又写了一半', '取消：不发请求、输入还在')
+  await click(byId('pref-accept'))
+  await click(inDoc('confirm-ok'))
+  must(last().path.endsWith('/suggestion/accept') && area('pref-script').value === '建议：多用推镜' && !byId('pref-dirty'),
+    '确认后采纳，正文换成建议')
+  // 保存成功后不再提示
+  await typeIn(area('pref-script'), '新写的')
+  await click(byId('pref-save'))
+  must(!byId('pref-dirty'), '保存后提示消失')
+  // 英文
+  await mount(<PreferencePanel />, 'en')
+  await typeIn(area('pref-script'), 'draft')
+  must(byId('pref-dirty')!.textContent === 'Unsaved changes', `英文提示，实为 ${byId('pref-dirty')?.textContent}`)
+  console.log('11. 不丢未保存的输入 ✓')
+}
+
+// 12. 收集说明：写清关闭后仍记录线索、两层清空的区别；中英文同步
+{
+  const { en } = await import('../src/i18n/en')
+  const z = zh.pref.about
+  must(z.includes('关闭后仍会记录') && z.includes('选片') && z.includes('不注入') && z.includes('不整理') && z.includes('两层都关闭时不记'),
+    `关闭的说明，实为 ${z}`)
+  must(z.includes('用户层') && z.includes('作品层') && z.includes('抹掉') && z.includes('全部线索'), '清空的区别')
+  const e = en.pref.about
+  must(/still (record|log)/i.test(e) && /user level/i.test(e) && /novel level/i.test(e) && /erase|wipe/i.test(e),
+    `英文说明，实为 ${e}`)
+  console.log('12. 收集说明 ✓')
 }
 
 console.log('\nALL PASS')

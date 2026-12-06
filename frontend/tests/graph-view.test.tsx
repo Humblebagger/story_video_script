@@ -317,7 +317,7 @@ await click(inCard('F02', '生成 ¥25.00'))
 must((card('F02').textContent ?? '').includes('约 ¥25.00，确认花这笔钱？')
      && !calls.slice(n0).some((c) => c.startsWith('POST /free/F02/run')), '超过确认线先在卡片里确认')
 await click(inCard('F02', '确认'))
-must(calls.includes('POST /free/F02/run {"expected_cny":25}') && freeOf('F02').state === 'queued', '确认后生成')
+must(calls.includes('POST /free/F02/run {"expected_cny":25,"lang":"zh"}') && freeOf('F02').state === 'queued', '确认后生成')
 console.log('4. 卡片内确认 ✓')
 
 // 5. 挂靠节点出完：设为这一段的采用（走现有采用接口，复制件在段里的下标）

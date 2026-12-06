@@ -122,7 +122,7 @@ export const enAdmin: AdminMessages = {
     release: 'Release', confirm: 'Confirm release', cancel: 'Cancel',
     released: 'Released ({by})', refused: 'Refused by the model service; a release has no effect', cleared: '(cleared)',
   },
-  purpose: { convert: 'Generate', digest: 'Post-chapter digest', safety: 'Content check' },
+  purpose: { convert: 'Generate', digest: 'Post-chapter digest', safety: 'Content check', preference: 'Preference update' },
   action: {
     disable: 'Disable', enable: 'Enable', set_cap: 'Set monthly cap', reset_password: 'Reset password',
     grant_admin: 'Make admin', revoke_admin: 'Remove admin', update_pricing: 'Edit price table', view_error_ref: 'View error details', view_job_debug: 'Viewed debug log',
