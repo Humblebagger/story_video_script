@@ -466,6 +466,46 @@ def main() -> int:
     cv = clean("chapter.user", r2, 200, route="/novels/{nid}/chapters/{cid}", user_fields=("$.title", "$.text"))
     assert (cv["title"], cv["text"]) == (ch_title2, text2), cv
     assert "***" not in lst.__repr__() + nv.__repr__() + cv.__repr__(), "用户内容不打码"
+    # 偏好接口：文字是用户内容（「火山」「方舟」这类词不打码），last_error 过出口，内部字段不外放
+    from server import preference_store as PS
+    PM, PN, PNT = "/me/preference", f"/novels/{nid}/preference", "/novels/{nid}/preference"
+    AT = "2026-12-05T00:00:00+00:00"
+
+    def pref_poison(scope):
+        sug = {"script": "方舟上的戏多用近景", "at": AT, **({"video": "豆包色调"} if scope else {})}
+        PS.update(alice, scope, lambda st: st.update(
+            last_error={"code": "film.minimax.no_key", "params": {}}, last_error_at_count=1, suggestion=sug))
+
+    b = clean("pref.me.put", c.put(PM, headers=H, json={"script": "火山场景偏好远景"}), 200, route=PM,
+              user_fields=("$.script",))
+    assert b["script"] == "火山场景偏好远景", "偏好文字不打码"
+    pref_poison(None)
+    b = clean("pref.me.get", c.get(PM, headers=H), 200, route=PM, user_fields=("$.script", "$.suggestion.script"))
+    assert b["last_error_msg"]["code"] == "film.vendor.no_key" and b["suggestion"]["script"] == "方舟上的戏多用近景"
+    assert not {"last_error_at_count", "epoch", "signals_since"} & set(b)
+    clean("pref.me.patch", c.patch(PM, headers=H, json={"enabled": True}), 200, route=PM,
+          user_fields=("$.script", "$.suggestion.script"))
+    clean("pref.me.accept", c.post(PM + "/suggestion/accept", headers=H), 200, route=PM + "/suggestion/accept",
+          user_fields=("$.script",))
+    clean("pref.me.accept.409", c.post(PM + "/suggestion/accept", headers=H), 409, route=PM + "/suggestion/accept")
+    pref_poison(None)
+    clean("pref.me.dismiss", c.post(PM + "/suggestion/dismiss", headers=H), 200, route=PM + "/suggestion/dismiss",
+          user_fields=("$.script",))
+    clean("pref.me.clear", c.post(PM + "/clear", headers=H), 200, route=PM + "/clear")
+    b = clean("pref.novel.put", c.put(PN, headers=H, json={"script": "火山场景偏好远景", "video": "海螺色调"}), 200,
+              route=PNT, user_fields=("$.script", "$.video"))
+    assert (b["script"], b["video"]) == ("火山场景偏好远景", "海螺色调")
+    pref_poison(nid)
+    NF = ("$.script", "$.video", "$.suggestion.script", "$.suggestion.video")
+    b = clean("pref.novel.get", c.get(PN, headers=H), 200, route=PNT, user_fields=NF)
+    assert b["last_error_msg"]["code"] == "film.vendor.no_key" and b["suggestion"]["video"] == "豆包色调"
+    clean("pref.novel.patch", c.patch(PN, headers=H, json={"enabled": True}), 200, route=PNT, user_fields=NF)
+    clean("pref.novel.accept", c.post(PN + "/suggestion/accept", headers=H), 200, route=PNT + "/suggestion/accept",
+          user_fields=("$.script", "$.video"))
+    pref_poison(nid)
+    clean("pref.novel.dismiss", c.post(PN + "/suggestion/dismiss", headers=H), 200, route=PNT + "/suggestion/dismiss",
+          user_fields=("$.script", "$.video"))
+    clean("pref.novel.clear", c.post(PN + "/clear", headers=H), 200, route=PNT + "/clear")
     print("4. 其余接口 ✓")
 
     # ---- 具体断言 ----

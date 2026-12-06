@@ -19,6 +19,8 @@
   PUT                 /novels/{nid}/memory/plot                 全书梗概
   PUT                 /novels/{nid}/memory/plot/chapters/{cid}  改某章摘要
   POST                /novels/{nid}/memory/constraints          新增创作限制；PATCH/DELETE …/{kid}
+  GET/PUT/PATCH       /me/preference、/novels/{nid}/preference   用户偏好 / 本作品镜头偏好：读、手改、开关
+  POST                …/preference/suggestion/accept|dismiss、…/preference/clear   采纳或忽略建议、清空
 
 转换耗时为分钟级（LLM 长输出），故采用异步任务模型：
   GET  /jobs             → 本人在跑/刚结束的任务摘要（关掉页面后靠它重新接上）
@@ -2097,6 +2099,109 @@ def constraints_delete(nid: str, kid: str, user: dict = Depends(novel_user)):
     _novel_call(novels.delete_constraint, user["id"], nid, kid)
     return {"deleted": kid}
 
+
+# ---------- 偏好记忆（spec docs/specs/2026-11-22-preference-memory-design.md §7） ----------
+
+class PrefTextBody(BaseModel):
+    script: str = ""
+    video: Optional[str] = None
+    lang: Optional[str] = None
+
+
+class PrefEnabledBody(BaseModel):
+    enabled: bool
+    lang: Optional[str] = None
+
+
+class PrefLangBody(BaseModel):
+    lang: Optional[str] = None
+
+
+def _pref_call(fn, *args, **kwargs):
+    """偏好存储的异常翻成 HTTP 状态码：内容被拦 422、检查不可用 503、没有建议 409、读写失败 503。"""
+    try:
+        return fn(*args, **kwargs)
+    except safety_gate.SafetyBlocked as e:
+        raise HTTPException(422, detail=_public_detail(to_detail(e)))
+    except safety_gate.SafetyUnavailable as e:
+        raise HTTPException(503, detail=_public_detail(to_detail(e)))
+    except preference_store.PreferenceError as e:
+        raise HTTPException(409, detail=to_detail(e))
+    except OSError as e:
+        log.warning("偏好读写失败 %s", type(e).__name__)  # i18n: internal
+        raise HTTPException(503, detail=msg("preference.storage_failed"))
+
+
+def _pref_do(user: dict, nid: Optional[str], lang, fn=None, *args, **kwargs) -> dict:
+    """偏好接口的共同流程：作品层先确认小说存在且属于本人；记下界面语言；执行 fn(uid, nid, …)；返回视图。
+    nid 为 None 是用户层。"""
+    uid = user["id"]
+    if nid is not None:
+        _novel_call(novels.get_novel, uid, nid)
+    _pref_call(preference_store.set_lang, uid, nid, lang)
+    if fn is not None:
+        _pref_call(fn, uid, nid, *args, **kwargs)
+    return _pref_call(preference_store.view, uid, nid)
+
+
+@app.get("/me/preference")
+def my_preference_get(lang: Optional[str] = None, user: dict = Depends(current_user)):
+    return _pref_do(user, None, lang)
+
+
+@app.put("/me/preference")
+def my_preference_put(body: PrefTextBody, user: dict = Depends(current_user)):
+    return _pref_do(user, None, body.lang, preference_store.put_text, script=body.script)
+
+
+@app.patch("/me/preference")
+def my_preference_patch(body: PrefEnabledBody, user: dict = Depends(current_user)):
+    return _pref_do(user, None, body.lang, preference_store.set_enabled, body.enabled)
+
+
+@app.post("/me/preference/suggestion/accept")
+def my_preference_accept(body: Optional[PrefLangBody] = None, user: dict = Depends(current_user)):
+    return _pref_do(user, None, body.lang if body else None, preference_store.accept)
+
+
+@app.post("/me/preference/suggestion/dismiss")
+def my_preference_dismiss(body: Optional[PrefLangBody] = None, user: dict = Depends(current_user)):
+    return _pref_do(user, None, body.lang if body else None, preference_store.dismiss)
+
+
+@app.post("/me/preference/clear")
+def my_preference_clear(body: Optional[PrefLangBody] = None, user: dict = Depends(current_user)):
+    return _pref_do(user, None, body.lang if body else None, preference_store.clear)
+
+
+@app.get("/novels/{nid}/preference")
+def novel_preference_get(nid: str, lang: Optional[str] = None, user: dict = Depends(novel_user)):
+    return _pref_do(user, nid, lang)
+
+
+@app.put("/novels/{nid}/preference")
+def novel_preference_put(nid: str, body: PrefTextBody, user: dict = Depends(novel_user)):
+    return _pref_do(user, nid, body.lang, preference_store.put_text, script=body.script, video=body.video)
+
+
+@app.patch("/novels/{nid}/preference")
+def novel_preference_patch(nid: str, body: PrefEnabledBody, user: dict = Depends(novel_user)):
+    return _pref_do(user, nid, body.lang, preference_store.set_enabled, body.enabled)
+
+
+@app.post("/novels/{nid}/preference/suggestion/accept")
+def novel_preference_accept(nid: str, body: Optional[PrefLangBody] = None, user: dict = Depends(novel_user)):
+    return _pref_do(user, nid, body.lang if body else None, preference_store.accept)
+
+
+@app.post("/novels/{nid}/preference/suggestion/dismiss")
+def novel_preference_dismiss(nid: str, body: Optional[PrefLangBody] = None, user: dict = Depends(novel_user)):
+    return _pref_do(user, nid, body.lang if body else None, preference_store.dismiss)
+
+
+@app.post("/novels/{nid}/preference/clear")
+def novel_preference_clear(nid: str, body: Optional[PrefLangBody] = None, user: dict = Depends(novel_user)):
+    return _pref_do(user, nid, body.lang if body else None, preference_store.clear)
 
 # ---------- 助手 ----------
 
