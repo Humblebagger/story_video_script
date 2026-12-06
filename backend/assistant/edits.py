@@ -193,7 +193,7 @@ def shots_edit(config: RunnableConfig, tool_call_id: Annotated[str, InjectedTool
     ok, card, plan = _ask_edit(build, _resuming(config, tool_call_id))
     if not ok:
         return _done("用户放弃了，没有改", card, "rejected")
-    r = _op("version_save", user, nid, card["chapter_id"], card["version_id"], plan["doc"])
+    r = _op("version_save", user, nid, card["chapter_id"], card["version_id"], plan["doc"], "assistant", tool_call_id)
     tail = "，复验没通过，这一版标成了草稿" if r.get("status") == "draft_invalid" else ""
     return _done(f"已应用 {len(card['diff'])} 处修改{tail}；用户可以在卡上撤销", card, "approved",
                  {"kind": "edit", "chapter_id": card["chapter_id"], "version_id": card["version_id"]}, plan["undo"])
@@ -306,8 +306,9 @@ def plot_edit(config: RunnableConfig, tool_call_id: Annotated[str, InjectedToolC
                  {"kind": "edit", "chapter_id": card["chapter_id"], "version_id": None}, u)
 
 
-def undo(user_id: str, nid: str, data: dict) -> dict:
-    """把一次应用的改动写回去；那几处在这之后被别处改过（不再等于「改后」）就拒绝。返回给用户看的消息对象。"""
+def undo(user_id: str, nid: str, data: dict, tool_call_id: Optional[str] = None) -> dict:
+    """把一次应用的改动写回去；那几处在这之后被别处改过（不再等于「改后」）就拒绝。返回给用户看的消息对象。
+    tool_call_id：被撤销的那次工具调用，改镜头的撤销据此删掉它留下的偏好线索。"""
     kind = data.get("kind")
     if kind == "shots":
         cid, vid = data["chapter_id"], data["version_id"]
@@ -322,7 +323,7 @@ def undo(user_id: str, nid: str, data: dict) -> dict:
             i, j, _s = hit[0]
             doc["episodes"][i]["shots"][j] = copy.deepcopy(pair["before"])
         try:
-            _op("version_save", {"id": user_id}, nid, cid, vid, doc)
+            _op("version_save", {"id": user_id}, nid, cid, vid, doc, "undo", tool_call_id)
         except ToolException as e:
             raise recast(UndoError, e)
         return msg("assistant.undo.done_shots", n=len(data["shots"]))

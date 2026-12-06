@@ -107,7 +107,7 @@ from render import voice as render_voice
 from render.providers import base as render_video_base
 from pipeline.manifest import sum_usage
 from server import admin as admin_mod
-from server import audit, auth, error_refs, library, novels, pricing, public, store, summary, usage
+from server import audit, auth, error_refs, library, novels, preference_store, pricing, public, store, summary, usage
 from safety import gate as safety_gate, store as safety_store, text as safety_text
 from server.messages import REPORT_MAX, UserError, compact, lines_of, money, msg, ref, render_zh, to_detail, vendor, with_ref
 # 人读版生产包（Markdown）与机器可读清单共用 render/plan.py 的提示词组装
@@ -900,15 +900,34 @@ def _check_version_doc(user: dict, nid: str, cid: str, vid: str, doc: dict) -> d
                                          auth.DATA_DIR) for f in report.errors][:5]}
 
 
-def _save_version_doc(user: dict, nid: str, cid: str, vid: str, doc: dict) -> dict:
-    """人工编辑 + 整份复验后保存（接口与助手共用）。不合格标 draft_invalid 但照样保存；采用版被改了，长期记忆随之更新。"""
+def _pref_signal(fn, *args) -> None:
+    """记偏好线索：失败只记日志，绝不影响保存、采用、选片、对话这些主流程。"""
+    try:
+        fn(*args)
+    except Exception as e:  # noqa: BLE001
+        log.warning("偏好线索写入失败 %s", type(e).__name__)  # i18n: internal
+
+
+def _save_version_doc(user: dict, nid: str, cid: str, vid: str, doc: dict,
+                      source: str = "manual", tool_call_id: Optional[str] = None) -> dict:
+    """人工编辑 + 整份复验后保存（接口与助手共用）。不合格标 draft_invalid 但照样保存；采用版被改了，长期记忆随之更新。
+    source：manual 手改 / assistant 助手改 / undo 撤销助手的修改；tool_call_id 是助手那次工具调用的编号。
+    保存后按改前改后的镜头记偏好线索（撤销不记，并删去被撤销的那一条）。"""
     existing = _novel_call(novels.get_version, user["id"], nid, cid, vid)
     context = _novel_call(novels.novel_context, user["id"], nid, cid)
     doc, report, status, frozen = _reverify(existing, doc, context)
     v = _novel_call(novels.update_version_result, user["id"], nid, cid, vid, doc,
                     verification=report.to_dict(), status=status, frozen_units=frozen)
+    _pref_signal(preference_store.record_shot_edits, user["id"], nid, cid, vid,
+                 existing.get("result") or {}, doc, source, tool_call_id)
     return {"id": vid, "edited_at": v["edited_at"], "status": status,
             "verification": report.to_dict()}
+
+
+def _record_adopt(uid: str, nid: str, cid: str, vid: str) -> None:
+    chapter = novels.get_chapter(uid, nid, cid)
+    doc = novels.get_version(uid, nid, cid, vid).get("result") or {}
+    preference_store.record_adopt(uid, nid, cid, vid, len(chapter.get("versions") or []), doc)
 
 
 @app.put("/novels/{nid}/chapters/{cid}/versions/{vid}")
@@ -930,6 +949,7 @@ def versions_adopt(nid: str, cid: str, vid: str, user: dict = Depends(novel_user
     r = _novel_call(novels.adopt_version, user["id"], nid, cid, vid)
     if r.get("changed"):
         r["digest"] = "running" if _schedule_digest(user["id"], nid, cid) else "off"
+        _pref_signal(_record_adopt, user["id"], nid, cid, vid)      # 人工采用才记；首个成功版本的自动采用不走这里
     return r
 
 
@@ -1398,11 +1418,29 @@ def render_run_all(nid: str, cid: str, vid: str, body: RenderRunBody,
     return _film_run(user, nid, cid, vid, None, body.expected_cny)
 
 
+def _chosen_of(root, item_id: str):
+    """这一段（或自由节点）现在选用的是第几次；没有会话或没有这一项给 None。"""
+    try:
+        s = render_session.load(root)
+    except Exception:  # noqa: BLE001  读不出来交给后面的 set_chosen 报错
+        return None
+    return next((x.get("chosen") for x in render_session.items(s or {"clips": [], "free": []}) if x["id"] == item_id), None)
+
+
+def _record_take(uid: str, nid: str, cid: str, vid: str, s: dict, item_id: str) -> None:
+    item = next((x for x in render_session.items(s) if x["id"] == item_id), None)
+    if item is not None:
+        preference_store.record_take(uid, nid, cid, vid, item)
+
+
 @app.put(_R + "/clips/{clip_id}/chosen")
 def render_clip_chosen(nid: str, cid: str, vid: str, clip_id: str, body: RenderChosenBody,
                        user: dict = Depends(novel_user)):
     root = _novel_call(novels.render_dir, user["id"], nid, cid, vid)
+    before = _chosen_of(root, clip_id)
     s = _render_call(render_session.set_chosen, root, clip_id, body.attempt)
+    if before != body.attempt:
+        _pref_signal(_record_take, user["id"], nid, cid, vid, s, clip_id)
     return _film_view(s)
 
 
@@ -1487,7 +1525,10 @@ def render_free_cancel(nid: str, cid: str, vid: str, fid: str, body: Optional[Re
 def render_free_chosen(nid: str, cid: str, vid: str, fid: str, body: RenderChosenBody,
                        user: dict = Depends(novel_user)):
     root = _novel_call(novels.render_dir, user["id"], nid, cid, vid)
+    before = _chosen_of(root, fid)
     s = _render_call(render_free.set_chosen, root, fid, body.attempt)
+    if before != body.attempt:
+        _pref_signal(_record_take, user["id"], nid, cid, vid, s, fid)
     return _film_view(s)
 
 
@@ -2228,6 +2269,12 @@ def _assistant_model_or_503(user: dict, nid: str, token: float):
             e, "assistant.unavailable", user_id=user["id"], where=f"assistant {nid}"))
 
 
+def _record_ask(uid: str, nid: str, text: str, lang: str) -> None:
+    preference_store.set_lang(uid, None, lang)
+    preference_store.set_lang(uid, nid, lang)
+    preference_store.record_ask(uid, nid, text)
+
+
 @app.post("/novels/{nid}/assistant/messages")
 def assistant_send(nid: str, body: dict = Body(...), user: dict = Depends(novel_user)):
     _assistant_db(user, nid)
@@ -2237,6 +2284,7 @@ def assistant_send(nid: str, body: dict = Body(...), user: dict = Depends(novel_
     lang, where = _assistant_ctx(user, nid, body)
     token = _assistant_begin(user, nid)
     model = _assistant_model_or_503(user, nid, token)
+    _pref_signal(_record_ask, user["id"], nid, text, lang)      # 偏好线索：用户原话（两层都关闭时不记）
     # 有待确认的卡：先按「取消」处理（spec §7.2），再开新的一轮
     return _assistant_stream(user, nid, where, lang, text, token, model, before=assistant_graph.cancel_pending)
 
@@ -2305,7 +2353,7 @@ def assistant_undo(nid: str, body: dict = Body(...), user: dict = Depends(novel_
         if data is None:
             raise HTTPException(404, detail=msg("assistant.undo.not_found"))
         try:
-            message = assistant_edits.undo(user["id"], nid, data)
+            message = assistant_edits.undo(user["id"], nid, data, tcid)
         except (assistant_edits.UndoError, novels.NovelError, novels.NotFound) as e:
             raise HTTPException(409, detail=_hide_root_deep(to_detail(e), auth.DATA_DIR))
         assistant_store.mark_undone(user["id"], nid, tcid)

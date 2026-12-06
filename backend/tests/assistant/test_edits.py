@@ -33,12 +33,14 @@ DOC = json.loads((ROOT / "tests" / "real_text_yao" / "output_merged.json").read_
 # 夹具里每个 SHxxx 后半段在各集都重复；把第一个镜头改成唯一的编号，才能测「编号后半段」
 DOC["episodes"][0]["shots"][0]["id"] = "E01-SH901"
 saves: list = []
+save_meta: list = []      # 每次保存的 (来源, 工具调用编号)
 check = {"ok": True, "warnings": []}
 
 
 def fake_ops(uid):
-    def version_save(user, nid, cid, vid, doc):
+    def version_save(user, nid, cid, vid, doc, source="manual", tool_call_id=None):
         saves.append((cid, vid))
+        save_meta.append((source, tool_call_id))
         novels.update_version_result(uid, nid, cid, vid, doc, verification={}, status="succeeded")
         return {"id": vid, "status": "succeeded"}
     A.ops.update(version_check=lambda user, nid, cid, vid, doc: dict(check), version_save=version_save)
@@ -108,10 +110,12 @@ def main() -> int:
     assert m.artifact["task"] == {"kind": "edit", "chapter_id": c1, "version_id": "v1"}
     u = m.artifact["undo"]
     assert u["kind"] == "shots" and list(u["shots"]) == [sid] and u["shots"][sid]["before"] == first
+    assert save_meta[-1] == ("assistant", "s1"), "助手保存带上来源与工具调用编号（偏好线索按它撤销）"
     print("1. 改镜头并应用 ✓")
 
     # 2. 撤销：写回；再撤销（已经是改前的样子）被拒
-    E.undo(uid, nid, u)
+    E.undo(uid, nid, u, "s1")
+    assert save_meta[-1] == ("undo", "s1"), "撤销以 undo 来源保存，并带上被撤销的那次工具调用编号"
     assert shot(uid, nid, c1, sid) == first
     try:
         E.undo(uid, nid, u)
