@@ -257,6 +257,11 @@ def main() -> int:
         assert c.get("/admin/safety/blocks?limit=0", headers=H).status_code == 422
         assert c.get("/admin/safety/blocks?offset=-1", headers=H).status_code == 422
         assert c.get("/admin/safety/blocks?offset=100000", headers=H).json()["blocks"] == []
+        # focus=编号：落在包含这条记录的那一页；找不到就停在 offset
+        tail = p3["blocks"][-1]["id"]
+        f = c.get(f"/admin/safety/blocks?focus={tail.lower()}", headers=H).json()
+        assert f["offset"] == 100 and tail in [b["id"] for b in f["blocks"]], f["offset"]
+        assert c.get("/admin/safety/blocks?focus=ZZZZZZZZ", headers=H).json()["offset"] == 0
         print("12. 分页 ✓")
 
     print("\nALL PASS")

@@ -2711,20 +2711,28 @@ def admin_safety_blocks(status: Optional[Literal["blocked", "released"]] = None,
                         ref: Optional[str] = Query(None, max_length=32),
                         offset: int = Query(0, ge=0),
                         limit: int = Query(SAFETY_PAGE, ge=1, le=200),
+                        focus: Optional[str] = Query(None, max_length=32),
                         page_turn: bool = False,
                         user: dict = Depends(admin_user)):
     """拦截列表（含摘录，属于用户内容），分页（offset/limit，返回总数）。
+    focus=编号：落在包含这条记录的那一页（错误页的链接带编号跳进来时用，offset 随之改成那一页的起点）。
     查看审计只在打开页面或切换筛选时写；前端翻页时带 page_turn=true，不再写。"""
     safety_store.cleanup_quietly()                      # 读取列表时也顺带做到期清理（每天最多一次）
     try:
         found = safety_store.list_blocks(status=status, days=days, ref=ref)
         total = len(found)
+        if focus:
+            want = error_refs.normalize(focus)
+            at = next((i for i, r in enumerate(found) if r["id"] == want), None)
+            if at is not None:
+                offset = at // limit * limit
         rows = [_safety_row(r) for r in found[offset:offset + limit]]
     except OSError as e:
         raise _safety_storage_error(e)
     if not page_turn:
         _safety_audit(user, "view_safety_blocks", None, None,
-                      {"status": status, "days": days, "ref": ref, "n": total, "offset": offset, "limit": limit})
+                      {"status": status, "days": days, "ref": ref, "focus": focus, "n": total,
+                       "offset": offset, "limit": limit})
     return {"blocks": _with_username(rows, "last_user_id"), "total": total, "offset": offset, "limit": limit}
 
 
