@@ -102,13 +102,15 @@ def main() -> int:
     assert gate.check_sync("违规正文乙", CTX) is None and len(CALLS) == n + 1
     print("3. 放行 ✓")
 
-    # 4. 词表命中不调模型，理由是词表的代码；放行条目先于词表
+    # 4. 词表命中不再直接拦（L6）：交给模型结合上下文裁决；判拦时记录注明命中词表与分类理由；放行条目先于词表
     n = len(CALLS)
+    script(reply(True, "minor_sexual", "露骨描写"))
     e = must_raise(gate.SafetyBlocked, gate.check_sync, "含有 child porn 的文本", CTX)
     row = store.find_block(e.ref)
-    assert len(CALLS) == n and row["category"] == "minor_sexual" and row["reason_code"] == "safety.reason.blocklist"
+    assert len(CALLS) == n + 1 and row["category"] == "minor_sexual" and row["reason_code"] == "safety.reason.blocklist"
+    assert row["reason"] == "露骨描写", row
     store.release(e.ref, "root")
-    assert gate.check_sync("含有 child porn 的文本", CTX) is None and len(CALLS) == n, "放行盖过词表"
+    assert gate.check_sync("含有 child porn 的文本", CTX) is None and len(CALLS) == n + 1, "放行盖过词表"
     print("4. 词表与顺序 ✓")
 
     # 5. 不可用：不缓存；下次重新调模型
@@ -150,7 +152,7 @@ def main() -> int:
     r = gate.lookup("新提示词", vctx)
     assert r[0] == "block" and r[2] == "drugs" and len(CALLS) == n + 1
     assert store.find_block(r[1])["stage"] == "video" and store.find_block(r[1])["clip_id"] == "E01-C01"
-    assert gate.lookup("含有 child porn 的另一段", vctx)[0] == "block", "词表在 lookup 里就拦"
+    assert gate.lookup("含有 child porn 的另一段", vctx) is None, "词表命中在 lookup 里也不直接拦：要等模型裁决"
     print("7. 异步分类 ✓")
 
     # 8. 异步不可用：lookup 报一次 unavailable，之后回到未知
@@ -220,9 +222,10 @@ def main() -> int:
     except gate.SafetyBlocked:
         pass
     assert store.get_verdict(text_hash("条目戊")) is None or store.get_verdict(text_hash("条目戊"))["verdict"] != "pass"
+    script(reply(True, "minor_sexual", "露骨"))
     try:
         gate.check_items_sync(["正常", "含有 child porn 的条目"], CTX)
-        raise AssertionError("词表应拦")
+        raise AssertionError("词表命中、模型判拦应拦")
     except gate.SafetyBlocked:
         pass
     print("10. 分条检查 ✓")
@@ -271,12 +274,13 @@ def main() -> int:
         raise OSError("disk full")
     store._write = disk_full
     try:
-        must_raise(gate.SafetyUnavailable, gate.check_sync, "含有 child porn 的磁盘满", CTX)          # 词表命中记录失败
+        script(reply(True, "minor_sexual", "露骨"))
+        must_raise(gate.SafetyUnavailable, gate.check_sync, "含有 child porn 的磁盘满", CTX)          # 词表命中、判拦后记录失败
         script(reply(False))
         must_raise(gate.SafetyUnavailable, gate.check_sync, "磁盘满的正常文本", CTX)                     # 写通过结论失败
         script(reply(False))
         must_raise(gate.SafetyUnavailable, gate.check_items_sync, ["磁盘满条目甲", "磁盘满条目乙"], CTX)
-        assert gate.lookup("含有 child porn 的磁盘满二", vctx) == ("unavailable",)
+        assert gate.lookup("含有 child porn 的磁盘满二", vctx) is None      # 词表命中：等模型裁决
     finally:
         store._write = real_write
     script(reply(False))

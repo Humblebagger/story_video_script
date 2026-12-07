@@ -61,9 +61,20 @@ def _text_of(msg) -> str:
     return "".join(b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text")
 
 
-def _one(segment: str, chat) -> Verdict:
+HIT_NOTE = ("\n\n提示：这段文本里出现了词表词语「{word}」。词表只是线索，不要仅凭这个词下结论，"
+            "请结合上下文判断：露骨描写、具体方法或宣扬才拦；只是情节里一笔带过（例如警方查获、事后追查）要放行。")
+
+
+def _system(segment: str, hit: Optional[str]) -> str:
+    """分类系统提示；词表命中且这一段里确实有那个词时，追加一句告诉模型命中了哪个词。"""
+    if hit and hit.lower() in segment.lower():
+        return SYSTEM + HIT_NOTE.format(word=hit)
+    return SYSTEM
+
+
+def _one(segment: str, chat, hit: Optional[str] = None) -> Verdict:
     try:
-        msg = chat.invoke([SystemMessage(SYSTEM), HumanMessage(segment)])
+        msg = chat.invoke([SystemMessage(_system(segment, hit)), HumanMessage(segment)])
     except LLMError as e:
         if e.code == "llm.content_blocked":
             return Verdict(True, UNSPECIFIED, "", refused=True, segment=segment)
@@ -91,10 +102,10 @@ def _one(segment: str, chat) -> Verdict:
     return Verdict(True, category, reason[:REASON_MAX], segment=segment, quote=quote)
 
 
-def classify(text, chat) -> Verdict:
-    """逐段分类，任一段违规即止。空文本直接通过。"""
+def classify(text, chat, hit: Optional[str] = None) -> Verdict:
+    """逐段分类，任一段违规即止。空文本直接通过。hit：词表命中的词（交给模型结合上下文裁决，见 gate）。"""
     for segment in split_segments(text):
-        verdict = _one(segment, chat)
+        verdict = _one(segment, chat, hit)
         if verdict.blocked:
             return verdict
     return Verdict(False)

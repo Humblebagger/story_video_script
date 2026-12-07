@@ -75,18 +75,10 @@ def _cached(text: str):
 
 
 def _local(text: str, ctx: dict):
-    """缓存与词表能定的结论：("pass",) / ("block", 编号, 类别)；定不了返回 None。"""
+    """结论缓存能定的结论：("pass",) / ("block", 编号, 类别)；定不了返回 None。
+    词表命中不在这里定：它只是线索，交给 _classify 让模型结合上下文裁决（模型不可用时才按词表拦）。"""
     with _guard():
-        hit = _cached(text)
-        if hit is not None:
-            return hit
-        found = blocklist.find(text)
-        if found:
-            category, word = found
-            bid = store.record_block(text, category=category, reason_code=BLOCKLIST_REASON, ctx=ctx,
-                                     snippet=excerpt(text, focus=word))
-            return ("pass",) if bid is None else ("block", bid, category)    # None：同时被管理员放行了
-        return None
+        return _cached(text)
 
 
 def _record_usage(chat, ctx: dict, ok: bool) -> None:
@@ -100,18 +92,34 @@ def _record_usage(chat, ctx: dict, ok: bool) -> None:
         log.warning("内容检查落账失败：%r", e)  # i18n: internal
 
 
+def _blocklist_block(text: str, ctx: dict, found, reason: str = ""):
+    """按词表拦截并记录（category 取词表）；不写结论缓存：模型恢复后同一文本重试会再裁决一次。"""
+    category, word = found
+    with _guard():
+        bid = store.record_block(text, category=category, reason=reason, reason_code=BLOCKLIST_REASON, ctx=ctx,
+                                 cache=False, snippet=excerpt(text, focus=word))
+    return ("pass",) if bid is None else ("block", bid, category)    # None：同时被管理员放行了
+
+
 def _classify(text: str, ctx: dict):
-    """调模型并把结论落盘：("pass",) / ("block", 编号, 类别)。分不出结论抛 SafetyUnavailable。"""
+    """调模型并把结论落盘：("pass",) / ("block", 编号, 类别)。
+    词表命中（hit）时把命中的词告诉模型，由它结合上下文裁决：判通过就通过（照常缓存）；判拦截就拦截（记录注明命中词表与
+    分类理由）；模型超时、报错、拒答时才按词表拦截（兜底）。没有词表命中、分不出结论抛 SafetyUnavailable。"""
+    found = blocklist.find(text)
     chat, ok = None, False
     try:
         chat = _make_chat()
-        verdict = classifier.classify(text, chat)
+        verdict = classifier.classify(text, chat, hit=found[1] if found else None)
         ok = True
     except classifier.Unavailable as e:
         log.warning("内容检查不可用 stage=%s 原因=%s", ctx.get("stage"), e)  # i18n: internal
+        if found:
+            return _blocklist_block(text, ctx, found)
         raise unavailable_error() from e
     except Exception as e:  # noqa: BLE001  建不起模型（没配置等）同样不放行
         log.warning("内容检查不可用 stage=%s %s", ctx.get("stage"), type(e).__name__)  # i18n: internal
+        if found:
+            return _blocklist_block(text, ctx, found)
         raise unavailable_error() from e
     finally:
         if chat is not None:
@@ -120,13 +128,15 @@ def _classify(text: str, ctx: dict):
         if not verdict.blocked:
             store.set_pass(text_hash(text))
             return ("pass",)
-        snip = excerpt(verdict.segment or text, focus=verdict.quote)    # 取自被拦的那一段，以违规处为中心
+        snip = excerpt(verdict.segment or text, focus=verdict.quote or (found[1] if found else None))   # 取自被拦的那一段，以违规处为中心
         if verdict.refused:
+            if found:                  # 拒答也算模型没裁决出结果：按词表拦（记录仍可放行，放行对词表命中有效）
+                return _blocklist_block(text, ctx, found)
             bid = store.record_block(text, category=UNSPECIFIED, reason_code=store.REFUSED, ctx=ctx, cache=False,
                                      snippet=snip)
             return ("pass",) if bid is None else ("block", bid, UNSPECIFIED)
         bid = store.record_block(text, category=verdict.category, reason=verdict.reason, ctx=ctx,
-                                 snippet=snip)
+                                 reason_code=BLOCKLIST_REASON if found else None, snippet=snip)
         return ("pass",) if bid is None else ("block", bid, verdict.category)
 
 

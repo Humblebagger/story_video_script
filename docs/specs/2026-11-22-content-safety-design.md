@@ -25,7 +25,14 @@
 
 ### 2.1 词表 `blocklist.py` + `blocklist.json`
 
-明确违规词，每条带 category。只在服务端，不进前端、不进语言包。命中即 blocked，reason 固定为消息代码 `safety.reason.blocklist`，不调模型。
+明确违规词，每条带 category。只在服务端，不进前端、不进语言包。
+**词表只是线索，不再命中即拦**（词表是不看上下文的子串匹配，「警方查获儿童色情网站」这类情节里一笔带过的写法也会命中）。命中后交给模型分类器裁决，分类提示里告诉它命中了哪个词，让它结合上下文判断（露骨、具体方法、宣扬才拦；一笔带过放行）：
+
+- 分类器判通过：放行，结论照常写进缓存；
+- 分类器判拦截：拦截，记录的 `reason_code` 为 `safety.reason.blocklist`（注明命中词表），`reason` 为分类理由，类别取分类器的类别；
+- 分类器超时、报错或拒答：这时才按词表拦截（兜底），类别取词表，`reason_code` 同上、`reason` 为空；这类兜底拦截不写结论缓存，模型恢复后同一文本重试会重新裁决。
+
+测试开关 `STORYBOARD_SAFETY=0` 与假分类器的行为不变。`POLICY_VERSION` 因此加一（旧的词表拦截结论作废重判）。
 
 ### 2.2 分类器 `classifier.py`
 
@@ -57,7 +64,7 @@
 
 ### 2.5 判定入口 `gate.py`
 
-统一顺序：**结论缓存（含放行）→ 词表 → 模型分类**。
+统一顺序：**结论缓存（含放行）→ 模型分类**；词表命中不直接定结论，作为线索随分类提示交给模型（见 §2.1），模型不可用时才按词表兜底拦截。
 
 - `check_sync(text, ctx) -> None`：用于转换任务、合成任务、保存偏好文字（都已在后台或允许几秒）。拦截抛 `SafetyBlocked(category, block_id)`，不可用抛 `SafetyUnavailable`。
 - `lookup(text) -> "pass"|("block", block_id, category)|None` + `classify_async(text, ctx)`：用于出片 runner，见 §3.2。
@@ -87,8 +94,8 @@
 
 - 检查与提交绑定：通过时 runner 拿到提交凭据——锁内实际检查过的那份提示词的 hash 与会话快照；`begin_submit` 只按这份 hash 比对（提交时的提示词不是检查过的就不提交，下一轮重查）。自由节点另带检查时的「资产 id → 名称」映射，随快照交给 `request_builder`，`request_for_free` 只用这份映射；引用的资产不在映射里或与版本现在的名称不一致，抛 `FreeInvalid`（`film.free_invalid.ref_changed`，不付费）。
 
-- 所有段与自由节点一律按「缓存 → 词表 → 分类」，不区分版本是否编辑过。
-- `Runner` 新增注入的 `safety_check` 回调（与 `request_builder` 同样方式，测试可替换），tick 线程里只做 `lookup`（缓存 + 词表，毫秒级）：
+- 所有段与自由节点一律按「缓存 → 分类（词表命中随提示交模型）」，不区分版本是否编辑过。
+- `Runner` 新增注入的 `safety_check` 回调（与 `request_builder` 同样方式，测试可替换），tick 线程里只做 `lookup`（只查缓存，毫秒级；词表命中算「未知」，交分类线程池）：
   - pass → 继续 `_submit`；
   - block → `sess.submit_failed(root, c["id"], SafetyBlocked(...))`（无 pending 尝试时也能正确置失败），不付费；
   - 未知 → 调 `classify_async` 把分类交给**专用线程池**（`safety` 模块自己的 `ThreadPoolExecutor(max_workers=2)`，不复用 `app._executor`），本轮跳过这一段（写法同 `sess.waiting_on_relay`），下一轮再 `lookup`。同一 hash 同时只排一个分类任务。
@@ -112,7 +119,7 @@
 
 - 接口（仅管理员；`test_vendor_guard.py` 中进 `EXEMPT` 并写理由「管理接口」）：
   - `GET /admin/safety/blocks?status=&days=&ref=`：拦截列表（时间、用户名、作品、章节或片段、阶段、类别、理由、摘录、次数、状态），支持按编号查。查看记审计 `view_safety_blocks`。
-  - `POST /admin/safety/blocks/{id}/release`：放行 → 状态 released，结论缓存该 hash 改为 pass 且 `released: true`；审计 `release_safety_block`。category=unspecified 且来自模型拒答的记录不可放行（409）。放行 stage=convert 的记录时另记一条章节级放行 `(用户, 作品, 章节, 放行时间)`（持久化）：出片线程判定该章版本的分镜提示词时，若版本在放行之后没有被编辑过（`edited_at` 为空或早于放行时间），且提示词没有命中词表（分类器判拦或尚无结论都算），直接按通过处理，仅限这一章、不写全站共享的结论缓存（别的用户或作品提交同文本仍照常检查）；词表命中、放行后编辑过的版本、自由节点（正文是手写的）照常检查。
+  - `POST /admin/safety/blocks/{id}/release`：放行 → 状态 released，结论缓存该 hash 改为 pass 且 `released: true`；审计 `release_safety_block`。category=unspecified 且来自模型拒答的记录不可放行（409）。放行 stage=convert 的记录时另记一条章节级放行 `(用户, 作品, 章节, 放行时间)`（持久化）：出片线程判定该章版本的分镜提示词时，若版本在放行之后没有被编辑过（`edited_at` 为空或早于放行时间），且提示词没有命中词表（命中词表的提示词不能直接通过，要经 §2.1 的分类器裁决；分类器判拦或尚无结论都算），直接按通过处理，仅限这一章、不写全站共享的结论缓存（别的用户或作品提交同文本仍照常检查）；词表命中、放行后编辑过的版本、自由节点（正文是手写的）照常检查。
 - 后台错误页按编号查询时，若 `/admin/errors/{ref}` 无此编号，前端再查拦截列表（`?ref=`），找到则跳到「内容拦截」页对应行。
 - 前端后台新增「内容拦截」页（`AdminNav` 加一项，带未放行计数）：列表、放行按钮（二次确认），按钮旁说明「放行后需用户重新发起转换或出片」，并注明转换阶段的放行同时适用于该章未改动版本的出片。
 - 拦截摘录：词表命中时以命中词为中心截取（共不超过 300 字）；模型分类时分类器 JSON 带可选 `quote`（原文原样摘出、不超过 60 字，只用来定位、不单独保存），在被拦那一段里找到就以它为中心截取，找不到或不是字符串就取该段开头 300 字。
@@ -131,7 +138,7 @@
 全部用假分类器（`FakeChat` 返回指定 JSON 或抛指定错误），不调真实模型、不跑 smoke 脚本。
 
 - 分类器：通过、拦截、非法 JSON、类别不在表内、超时 → 不可用；`llm.content_blocked` → unspecified 拦截；长文本切段任一段拦截即止。
-- 顺序：放行条目先于词表；词表命中不调模型；policy 变化使旧结论失效、released 不失效；被拦结论缓存，重复提交返回同一 block_id 且 hits+1、不再调模型。
+- 顺序：放行条目先于词表；词表命中交模型裁决（判通过放行并缓存、判拦拦截并注明命中词表与理由、超时报错拒答才按词表拦）；policy 变化使旧结论失效、released 不失效；被拦结论缓存，重复提交返回同一 block_id 且 hits+1、不再调模型。
 - 转换：原文拦截、注入文本（资产卡）拦截都使版本 failed + 消息 + 编号，且未调用转换；通过写缓存，同文本第二次不调分类器；不可用 → failed。
 - 视频：tick 中不调用分类器（只 lookup）；未知结论排进专用池、本轮跳过且段仍 queued、未调用 `begin_submit`；下一轮按结论提交或失败；拦截时 `provider.submit` 未被调用；同一 hash 只排一个任务。
 - 合成：编辑过的版本配音文字拦截时不调配音；未编辑版本跳过检查。

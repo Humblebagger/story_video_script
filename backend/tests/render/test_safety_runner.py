@@ -273,11 +273,16 @@ def main() -> int:
             pass
         vrec["edited_at"] = "2000-01-01T00:00:00+00:00"           # 早于放行时间：仍算未编辑
         assert app_mod._render_safety(root, sn, dict(item, prompt="另一段七c")) == "pass"
-        # 词表命中照拦
+        # 词表命中：章节放行不直接通过，要经分类器裁决（L6）——这里分类器判拦，所以拦
         vrec["edited_at"] = None
+        hit_item = dict(item, prompt="他在写制毒配方")
+        n2 = len(made7c)
+        assert app_mod._render_safety(root, sn, hit_item) == "wait", "词表命中不直接拦也不直接通过，等分类器"
+        settle()
+        assert len(made7c) == n2 + 1, "分类器被调用"
         try:
-            app_mod._render_safety(root, sn, dict(item, prompt="他在写制毒配方"))
-            raise AssertionError("词表命中应拦")
+            app_mod._render_safety(root, sn, hit_item)
+            raise AssertionError("词表命中、分类器判拦应拦")
         except gate.SafetyBlocked:
             pass
         # 自由节点不享受
@@ -626,6 +631,11 @@ def main() -> int:
     seen14 = []
     real_lookup = gate.lookup
     try:
+        assert app_mod._render_safety(None, s14, free) == "wait"     # 词表命中：交给分类器；这里分类器不可用 → 按词表拦
+        for _ in range(500):
+            if not gate.pending():
+                break
+            __import__("time").sleep(0.01)
         try:
             app_mod._render_safety(None, s14, free)
             raise AssertionError("资产名称违规应被拦下")

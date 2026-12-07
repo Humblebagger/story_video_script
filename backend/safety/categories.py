@@ -5,4 +5,4 @@ UNSPECIFIED = "unspecified"                                                     
 CODES = CLASSIFIER_CODES + (UNSPECIFIED,)
 
 # 分类系统提示的版本：改了尺度就加一，旧的结论缓存自动失效（放行过的条目不失效）
-POLICY_VERSION = "1"
+POLICY_VERSION = "2"      # 2：词表命中改由模型结合上下文裁决，旧的词表拦截结论作废重判
