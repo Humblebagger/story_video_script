@@ -1743,7 +1743,8 @@ export const en: BaseMessages = {
       truncated: 'The AI output hit its length limit, so this didn’t finish. Please ask the administrator to adjust the conversion settings',
     },
     safety: {
-      blocked: 'This content does not meet our usage policy and was not generated (category: {category})',
+      blocked: 'This content does not meet our usage policy and was not generated (category: {category}). You can edit it and try again; if you think it was blocked by mistake, give the reference to the administrator',
+      blocked_plain: 'This content does not meet our usage policy and was not generated. You can edit it and try again; if you think it was blocked by mistake, give the reference to the administrator',
       unavailable: 'The content check is temporarily unavailable. Please try again later',
       purge_failed: 'Could not clear content-check records, so nothing was deleted. Please try again later',
       category: {

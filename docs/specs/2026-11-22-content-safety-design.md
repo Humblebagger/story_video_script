@@ -64,10 +64,10 @@
 
 两种异常均为带代码的 `UserError`：
 
-- `safety.blocked`：「内容不符合使用规范，已拒绝生成（类别：{category}）」。`category` 参数传 `ref("safety.category.<code>")`，前端按现有 `t === 'ref'` 渲染；消息带 `ref = block_id`。
+- `safety.blocked`：「内容不符合使用规范，已拒绝生成（类别：{category}）。可修改内容后重试；如认为误拦，请把参考编号告诉管理员」。`category` 参数传 `ref("safety.category.<code>")`，前端按现有 `t === 'ref'` 渲染；消息带 `ref = block_id`。类别为 `unspecified`（模型服务拒答）时不显示类别段，改用 `safety.blocked_plain`（同样带下一步指引，无参数）。
 - `safety.unavailable`：「暂时无法完成内容检查，请稍后再试」。
 
-登记步骤：`server/messages.py` 登记全部代码（`safety.blocked`、`safety.unavailable`、`safety.category.*`、`safety.reason.*`、`job.event.safety_check`、`film.safety_checking`；不登记 `safety.category` 本身，避免前缀冲突）→ `python -m server.messages --write` 更新 `messages_codes.json` → 前端 zh/en 的 srv 节点。
+登记步骤：`server/messages.py` 登记全部代码（`safety.blocked`、`safety.blocked_plain`、`safety.unavailable`、`safety.category.*`、`safety.reason.*`、`job.event.safety_check`、`film.safety_checking`；不登记 `safety.category` 本身，避免前缀冲突）→ `python -m server.messages --write` 更新 `messages_codes.json` → 前端 zh/en 的 srv 节点。
 
 ## 3. 检查点
 

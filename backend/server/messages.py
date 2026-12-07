@@ -564,7 +564,9 @@ register("llm.timeout", "AI 服务响应超时，请稍后重试")
 register("llm.connect_failed", "连接 AI 服务失败，请稍后重试；仍失败请联系管理员")
 register("llm.gave_up", "已重试 {retries} 次仍失败：{cause}")
 register("llm.truncated", "AI 输出超出了长度上限，这次没有完成；请联系管理员调整转换设置")
-register("safety.blocked", "内容不符合使用规范，已拒绝生成（类别：{category}）")
+register("safety.blocked", "内容不符合使用规范，已拒绝生成（类别：{category}）。"
+                           "可修改内容后重试；如认为误拦，请把参考编号告诉管理员")
+register("safety.blocked_plain", "内容不符合使用规范，已拒绝生成。可修改内容后重试；如认为误拦，请把参考编号告诉管理员")   # 类别为 unspecified 时
 register("safety.unavailable", "暂时无法完成内容检查，请稍后再试")
 register("safety.purge_failed", "暂时无法清理内容检查记录，没有删除，请稍后重试")
 register("safety.category.sexual", "色情")

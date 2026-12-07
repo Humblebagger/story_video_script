@@ -267,7 +267,11 @@ def main() -> int:
         assert _m.registered(f"safety.category.{c}"), c
     assert not _m.registered("safety.category") and not _m.registered("safety.reason")
     blocked = _m.with_ref(_m.msg("safety.blocked", category=_m.ref("safety.category.sexual")), "AB12CD34")
-    assert blocked["message"] == "内容不符合使用规范，已拒绝生成（类别：色情）（参考编号 AB12CD34）", blocked["message"]
+    assert blocked["message"] == ("内容不符合使用规范，已拒绝生成（类别：色情）。可修改内容后重试；"
+                                  "如认为误拦，请把参考编号告诉管理员（参考编号 AB12CD34）"), blocked["message"]
+    plain = _m.with_ref(_m.msg("safety.blocked_plain"), "AB12CD34")       # 类别为 unspecified 时不显示类别段
+    assert plain["message"] == ("内容不符合使用规范，已拒绝生成。可修改内容后重试；"
+                                "如认为误拦，请把参考编号告诉管理员（参考编号 AB12CD34）"), plain["message"]
     out = _p.public_msg(blocked)
     assert out["code"] == "safety.blocked" and out["ref"] == "AB12CD34"
     assert out["params"]["category"] == {"t": "ref", "code": "safety.category.sexual"}

@@ -269,7 +269,7 @@ def _check(text: str, uid: str, nid: Optional[str], field: str) -> None:
     except safety_gate.SafetyBlocked as e:
         m = e.as_msg() or {}
         out = msg("preference.save_blocked", field=ref(f"preference.field.{field}"),
-                  category=(m.get("params") or {}).get("category"))
+                  category=(m.get("params") or {}).get("category") or ref("safety.category.unspecified"))
         raise safety_gate.SafetyBlocked.from_msg(with_ref(out, m["ref"]) if m.get("ref") else out) from e
 
 

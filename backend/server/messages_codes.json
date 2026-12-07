@@ -1687,7 +1687,11 @@
     "params": [
       "category"
     ],
-    "zh": "内容不符合使用规范，已拒绝生成（类别：{category}）"
+    "zh": "内容不符合使用规范，已拒绝生成（类别：{category}）。可修改内容后重试；如认为误拦，请把参考编号告诉管理员"
+  },
+  "safety.blocked_plain": {
+    "params": [],
+    "zh": "内容不符合使用规范，已拒绝生成。可修改内容后重试；如认为误拦，请把参考编号告诉管理员"
   },
   "safety.category.drugs": {
     "params": [],

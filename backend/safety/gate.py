@@ -38,7 +38,9 @@ def enabled() -> bool:
 
 
 def blocked_error(category: str, block_id: str) -> SafetyBlocked:
-    m = with_ref(msg("safety.blocked", category=ref(f"safety.category.{category}")), block_id)
+    base = msg("safety.blocked_plain") if category == UNSPECIFIED else \
+        msg("safety.blocked", category=ref(f"safety.category.{category}"))      # unspecified 没有可说的类别
+    m = with_ref(base, block_id)
     return SafetyBlocked.from_msg(m)
 
 

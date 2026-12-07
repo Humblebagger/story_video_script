@@ -1729,7 +1729,8 @@ export const zh = {
       truncated: 'AI 输出超出了长度上限，这次没有完成；请联系管理员调整转换设置',
     },
     safety: {
-      blocked: '内容不符合使用规范，已拒绝生成（类别：{category}）',
+      blocked: '内容不符合使用规范，已拒绝生成（类别：{category}）。可修改内容后重试；如认为误拦，请把参考编号告诉管理员',
+      blocked_plain: '内容不符合使用规范，已拒绝生成。可修改内容后重试；如认为误拦，请把参考编号告诉管理员',
       unavailable: '暂时无法完成内容检查，请稍后再试',
       purge_failed: '暂时无法清理内容检查记录，没有删除，请稍后重试',
       category: {

@@ -123,7 +123,7 @@ def main() -> int:
     # 6. 模型拒答：unspecified 拦截、不写结论缓存、每次都重新问、记录合并
     script(refuse, refuse)
     e = must_raise(gate.SafetyBlocked, gate.check_sync, "被拒文本", CTX)
-    assert e.as_msg()["params"]["category"]["code"] == "safety.category.unspecified"
+    assert e.as_msg()["code"] == "safety.blocked_plain" and "category" not in e.as_msg()["params"], e.as_msg()   # L4：不显示类别段
     assert store.get_verdict(text_hash("被拒文本")) is None and store.find_block(e.ref)["releasable"] is False
     e2 = must_raise(gate.SafetyBlocked, gate.check_sync, "被拒文本", CTX)
     assert e2.ref == e.ref and store.find_block(e.ref)["hits"] == 2
