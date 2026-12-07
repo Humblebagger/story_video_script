@@ -97,10 +97,12 @@ def main() -> int:
     classifier.ChatInvoker = lambda settings, **kw: seen.update(settings=settings, **kw) or "invoker"
     real_ls = classifier.load_settings
     classifier.load_settings = lambda: Settings(api_key="k", thinking="8000", temperature=0.7, transport_retries=3)
+    stub_make = classifier.make_chat
+    classifier.make_chat = _noenv.REAL_MAKE_CHAT         # _noenv 把缺省工厂换成了会抛错的假对象；这里专测真实配置
     try:
         assert classifier.make_chat() == "invoker"
     finally:
-        classifier.ChatInvoker, classifier.load_settings = real, real_ls
+        classifier.ChatInvoker, classifier.load_settings, classifier.make_chat = real, real_ls, stub_make
     s = seen["settings"]
     assert (s.thinking, s.temperature, s.max_tokens, s.transport_retries) == ("disabled", 0.0, 200, 0)
     assert seen["timeout"] == 15 and seen["streaming"] is False and seen["compat_retry"] is False

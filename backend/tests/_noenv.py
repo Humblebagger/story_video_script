@@ -79,6 +79,23 @@ def _io_open(file, *a, **k):
 VENDOR_ENVS = ("MINIMAX_API_KEY", "ARK_API_KEY", "VOLC_TTS_API_KEY", "VOLC_TTS_APP_ID", "VOLC_TTS_ACCESS_KEY")
 
 
+class _NoModel:
+    """内容检查缺省的分类 chat：测试里绝不构造真实客户端；没有脚本化假模型就调用即抛错（按「暂时无法检查」处理）。"""
+
+    def invoke(self, *_a, **_k):
+        raise RuntimeError("测试里不调真实模型：请把 gate._make_chat 换成假模型")
+
+    def usage_totals(self) -> dict:
+        return {}
+
+
+REAL_MAKE_CHAT = None
+
+
+def _no_model_chat():
+    return _NoModel()
+
+
 def install() -> None:
     os.environ["STORYBOARD_SAFETY"] = "0"   # 内容检查在测试里缺省关掉（要测它的脚本自己设回 1）
     for k in VENDOR_ENVS:           # shell 里的厂商密钥不能影响「只有假厂商」之类的断言；要用的测试自己设
@@ -90,6 +107,10 @@ def install() -> None:
     io.open = _io_open
     for name in ("pipeline.config", "render.providers.minimax", "render.providers.seedance", "render.providers.tts_volc"):
         setattr(importlib.import_module(name), "_load_dotenv", _stub)
+    global REAL_MAKE_CHAT
+    clf = importlib.import_module("safety.classifier")
+    REAL_MAKE_CHAT = REAL_MAKE_CHAT or clf.make_chat      # 专测 make_chat 配置的测试用这份，换进去再换回来
+    clf.make_chat = _no_model_chat                         # gate 缺省工厂走这里
 
 
 def problems() -> list:
