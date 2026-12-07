@@ -170,6 +170,20 @@ def main() -> int:
         assert r.status_code == 503 and r.json()["detail"]["code"] == "admin.safety.audit_failed", r.text
         print("8. 放行审计 ✓")
 
+        # 9. 同文本多用户（L7）：后台显示最近一次触发的用户、作品、章节与用户数；旧记录兼容
+        carol = auth.register("carol", "secret1")
+        nid9 = novels.create_novel(carol["id"], "九")["id"]
+        cid9 = novels.create_chapter(carol["id"], nid9, "九一", text="原文")["id"]
+        nidb = novels.create_novel(bob["id"], "乙作")["id"]
+        cidb = novels.create_chapter(bob["id"], nidb, "乙一", text="原文")["id"]
+        b9 = store.record_block("第九节违规", category="drugs", reason="方法", ctx=dict(ctx, novel_id=nidb, chapter_id=cidb))
+        assert store.record_block("第九节违规", category="drugs", reason="方法",
+                                  ctx=dict(ctx, user_id=carol["id"], novel_id=nid9, chapter_id=cid9)) == b9
+        row9 = next(r for r in c.get("/admin/safety/blocks", headers=H).json()["blocks"] if r["id"] == b9)
+        assert (row9["username"], row9["novel_title"], row9["chapter_title"]) == ("carol", "九", "九一"), row9
+        assert row9["user_count"] == 2 and "users" not in row9
+        print("9. 同文本多用户显示 ✓")
+
     print("\nALL PASS")
     return 0
 

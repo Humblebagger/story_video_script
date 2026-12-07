@@ -2634,9 +2634,9 @@ def admin_audit(limit: int = Query(200, ge=1, le=1000), user: dict = Depends(adm
     return {"audit": audit.read(limit)}
 
 
-def _with_username(rows: list) -> list:
+def _with_username(rows: list, key: str = "user_id") -> list:
     names = {u["id"]: u["username"] for u in auth.list_users_safe()}
-    return [{**r, "username": names.get(r.get("user_id"))} for r in rows]
+    return [{**r, "username": names.get(r.get(key))} for r in rows]
 
 
 @app.get("/admin/errors")
@@ -2658,9 +2658,10 @@ def admin_error_get(ref: str, user: dict = Depends(admin_user)):
 
 
 def _safety_row(r: dict) -> dict:
-    """拦截记录给后台的形状：补作品与章节现在的名字（已删为 None）；不给文本 hash。"""
-    title, chapter = novels.titles(r["user_id"], r.get("novel_id"), r.get("chapter_id")) \
-        if r.get("user_id") else (None, None)
+    """拦截记录给后台的形状：作品与章节名取最近一次触发的那份（已删为 None）；不给文本 hash。
+    user_count 是触发过这段文本的用户数（同一文本合并成一条记录）。"""
+    lu = r.get("last_user_id")
+    title, chapter = novels.titles(lu, r.get("last_novel_id"), r.get("last_chapter_id")) if lu else (None, None)
     return {**{k: v for k, v in r.items() if k != "hash"}, "novel_title": title, "chapter_title": chapter}
 
 
@@ -2698,7 +2699,7 @@ def admin_safety_blocks(status: Optional[Literal["blocked", "released"]] = None,
     except OSError as e:
         raise _safety_storage_error(e)
     _safety_audit(user, "view_safety_blocks", None, None, {"status": status, "days": days, "ref": ref, "n": len(rows)})
-    return {"blocks": _with_username(rows)}
+    return {"blocks": _with_username(rows, "last_user_id")}
 
 
 @app.post("/admin/safety/blocks/{block_id}/release")
@@ -2730,7 +2731,7 @@ def admin_safety_release(block_id: str, user: dict = Depends(admin_user)):
         audit.write(user, "release_safety_block", owner, {"status": "requested"}, {"status": "released", **facts})
     except OSError as e:
         log.warning("放行结果审计写入失败 id=%s %s", row["id"], type(e).__name__)  # i18n: internal
-    return _with_username([_safety_row(row)])[0]
+    return _with_username([_safety_row(row)], "last_user_id")[0]
 
 
 @app.get("/admin/pricing")

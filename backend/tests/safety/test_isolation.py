@@ -23,7 +23,7 @@ from safety import classifier, gate  # noqa: E402
 def main() -> int:
     chat = gate._make_chat()
     assert not isinstance(chat, ChatInvoker), "缺省分类 chat 不得是真实客户端"
-    assert chat.usage_totals() == {} or not chat.usage_totals().get("calls")
+    assert not chat.usage_totals().get("calls")
     try:
         chat.invoke([])
     except Exception as e:  # noqa: BLE001

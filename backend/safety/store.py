@@ -1,7 +1,8 @@
 """结论缓存与拦截记录（spec §2.4）。
 
 verdicts.json：文本 hash → 结论（pass / block）。全站共享：只按文本 hash，不分用户。
-blocks.json：拦截记录（管理员在后台看、放行）、已删范围与章节级放行：
+blocks.json：拦截记录（管理员在后台看、放行；同一文本只有一条，另记触发过的用户 users（上限 20）与最近一次触发的 last_user_id / last_novel_id / last_chapter_id；
+摘录被清空后再被命中时用新提交补回并改归属，filled_at 记补回时间）、已删范围与章节级放行：
 {"rows": [...], "purged_scopes": [[用户, 作品], [用户, 作品, 章节]], "chapter_releases": [[用户, 作品, 章节, 放行时间]]}。
 旧格式（整份是记录列表）照常读入，已删范围为空。
 两份都是整份 JSON、原子写；一把模块级锁管读改写；内存里留一份，进程内只读盘一次。
@@ -27,6 +28,7 @@ VERDICTS_FILE = DIR / "verdicts.json"
 BLOCKS_FILE = DIR / "blocks.json"
 MAX_VERDICTS = 20000
 KEEP_DAYS = 90
+MAX_USERS = 20                                 # 同一文本触发过的用户去重列表上限
 CLEANUP_EVERY_SEC = 24 * 3600
 REFUSED = "safety.reason.model_refused"       # 底层模型服务拒绝：只记不缓存，放行无效
 
@@ -194,8 +196,46 @@ def set_pass(h: str) -> None:
         _save_verdicts()
 
 
+def _users_of(row: dict) -> list:
+    """触发过这段文本的用户（去重，最多 MAX_USERS 个）；旧记录没有这个字段，只有第一个触发的用户。"""
+    users = row.get("users")
+    if isinstance(users, list):
+        return users
+    return [row["user_id"]] if row.get("user_id") else []
+
+
+def _note_trigger(row: dict, ctx: dict) -> None:
+    """同一文本又被拦：记下触发的用户（去重、有上限）和最近一次触发的用户、作品、章节。"""
+    users = list(_users_of(row))
+    uid = ctx.get("user_id")
+    if uid and uid not in users and len(users) < MAX_USERS:
+        users.append(uid)
+    row["users"] = users
+    if uid:
+        row["last_user_id"] = uid
+        row["last_novel_id"] = ctx.get("novel_id")
+        row["last_chapter_id"] = ctx.get("chapter_id")
+
+
 def _view(row: dict) -> dict:
-    return {**row, "releasable": row.get("reason_code") != REFUSED}
+    """给后台的形状：旧记录补默认（最近一次触发 = 归属，用户数 = 1）。"""
+    users = _users_of(row)
+    out = {k: v for k, v in row.items() if k != "users"}
+    out.update(releasable=row.get("reason_code") != REFUSED, user_count=len(users), users_capped=len(users) >= MAX_USERS)
+    if row.get("last_user_id"):
+        out.update(last_user_id=row["last_user_id"], last_novel_id=row.get("last_novel_id"),
+                   last_chapter_id=row.get("last_chapter_id"))
+    else:
+        out.update(last_user_id=row.get("user_id"), last_novel_id=row.get("novel_id"),
+                   last_chapter_id=row.get("chapter_id"))
+    return out
+
+
+def block_cleared(block_id: str) -> bool:
+    """这条拦截记录的摘录已被清空（原作品被删或到期）：再有同文本命中时要重新判一次，用新提交把摘录与理由补回来。"""
+    with _lock:
+        row = next((r for r in _blocks_data() if r["id"] == block_id), None)
+        return row is not None and row["status"] == "blocked" and not row.get("excerpt")
 
 
 def record_block(text, *, category: str, ctx: dict, reason: str = "", reason_code: Optional[str] = None,
@@ -214,9 +254,16 @@ def record_block(text, *, category: str, ctx: dict, reason: str = "", reason_cod
         row = next((r for r in rows if r["hash"] == h and r["status"] == "blocked"
                     and (r.get("reason_code") == REFUSED) == (reason_code == REFUSED)), None)
         now = now_iso()
-        if row is not None:          # 合并进已有记录：摘录仍是那条记录自己的（它的范围若已删，purge 时已清空）
+        if row is not None:          # 合并进已有记录
             row["hits"] = int(row.get("hits") or 1) + 1
             row["last_at"] = now
+            _note_trigger(row, ctx)
+            if not row.get("excerpt") and not _purged(ctx):
+                # 摘录已被清空（原作品删除或到期）：用新提交重新填入摘录与理由，归属改为新的作品、章节
+                row.update(user_id=ctx.get("user_id"), novel_id=ctx.get("novel_id"), chapter_id=ctx.get("chapter_id"),
+                           version_id=ctx.get("version_id"), clip_id=ctx.get("clip_id"), stage=ctx.get("stage"),
+                           reason="" if reason_code == REFUSED else str(reason or "")[:80], filled_at=now,
+                           excerpt=excerpt(text if snippet is None else snippet))
         else:
             gone = _purged(ctx)      # 删除之后才到的结论：记录照记，不留摘录与理由
             row = {"id": error_refs.new_ref(), "at": now, "last_at": now, "hits": 1,
@@ -226,6 +273,7 @@ def record_block(text, *, category: str, ctx: dict, reason: str = "", reason_cod
                    "reason": "" if gone else str(reason or "")[:80], "reason_code": reason_code,
                    "excerpt": "" if gone else excerpt(text if snippet is None else snippet), "hash": h, "status": "blocked",
                    "released_by": None, "released_at": None}
+            _note_trigger(row, ctx)
             rows.append(row)
         _save_blocks()
         if cache:
@@ -239,13 +287,14 @@ def record_block(text, *, category: str, ctx: dict, reason: str = "", reason_cod
     return bid
 
 
-def touch_block(block_id: str) -> None:
-    """命中已缓存的拦截结论：次数加一、更新最近时间。"""
+def touch_block(block_id: str, ctx: Optional[dict] = None) -> None:
+    """命中已缓存的拦截结论：次数加一、更新最近时间，记下这次触发的用户与作品、章节。"""
     with _txn():
         row = next((r for r in _blocks_data() if r["id"] == block_id), None)
         if row is not None:
             row["hits"] = int(row.get("hits") or 1) + 1
             row["last_at"] = now_iso()
+            _note_trigger(row, ctx or {})
             _save_blocks()
     _cleanup_quietly()
 
@@ -314,7 +363,7 @@ def cleanup(now: Optional[datetime] = None) -> int:
     n = 0
     with _txn():
         for r in _blocks_data():
-            if r["at"] < cutoff and (r.get("excerpt") or r.get("reason")):
+            if (r.get("filled_at") or r["at"]) < cutoff and (r.get("excerpt") or r.get("reason")):
                 r["excerpt"], r["reason"] = "", ""
                 n += 1
         if n:

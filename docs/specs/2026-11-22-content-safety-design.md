@@ -60,6 +60,9 @@
 - `data/safety/blocks.json`（整份 JSON，原子写）：`{id, at, last_at, hits, user_id, novel_id, chapter_id, version_id?, clip_id?, stage: "convert"|"video"|"tts", category, reason, excerpt(≤300字), hash, status: "blocked"|"released", released_by?, released_at?}`。
   - `id` 用 `error_refs.new_ref()` 生成（符合出口的 `[0-9A-Z]{1,16}`）。
   - 同一 hash 再次被拦 → 返回同一个 `block_id`，`hits += 1`、`last_at` 更新，不新增记录、不再调模型。
+  - 同一文本被多个用户提交时合并成一条记录，另记：触发过的用户去重列表 `users`（上限 20 个）与最近一次触发的 `last_user_id`、`last_novel_id`、`last_chapter_id`；`user_id`、`novel_id`、`chapter_id` 是记录当前的**归属**（第一次触发的，摘录被清空后补回时改为新提交的）。后台显示最近一次的作品、章节与「共 N 位用户」（列表满 20 个显示 20+）。旧记录没有这些字段：读取时按「用户数 1、最近一次 = 归属」处理。
+  - 摘录已被清空（原作品删除或到期）后又有新的提交命中同一文本：不走结论缓存、重新判一次，用新提交补回摘录与理由（`filled_at` 记补回时间，90 天从这时起算），归属改为新的作品、章节；若新提交自己的作品也已删除（迟到结果）则不补回。
+  - 删除作品、章节清摘录时，只清归属正是被删范围的记录。
 - 清理：启动时 + 每天一次，`at` 早于 90 天的记录清空 `excerpt` 与 `reason`（记录保留供统计）。用户删除作品或账号时，对应记录的 `excerpt`、`reason` 同时清空。
 
 ### 2.5 判定入口 `gate.py`

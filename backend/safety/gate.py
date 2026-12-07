@@ -63,13 +63,16 @@ def _make_chat():
     return classifier.make_chat()
 
 
-def _cached(text: str):
-    """只查结论缓存（含放行）：("pass",) / ("block", 编号, 类别)；没有返回 None。"""
+def _cached(text: str, ctx: Optional[dict] = None):
+    """只查结论缓存（含放行）：("pass",) / ("block", 编号, 类别)；没有返回 None。
+    拦截记录的摘录已被清空时（原作品被删或到期）不走缓存：重新判一次，让新提交把摘录与理由补回记录（L7）。"""
     v = store.get_verdict(text_hash(text))
     if v is not None and v["verdict"] == "pass":
         return ("pass",)
     if v is not None and v["verdict"] == "block":
-        store.touch_block(v["block_id"])
+        if store.block_cleared(v["block_id"]):
+            return None
+        store.touch_block(v["block_id"], ctx)
         return ("block", v["block_id"], v["category"])
     return None
 
@@ -78,7 +81,7 @@ def _local(text: str, ctx: dict):
     """结论缓存能定的结论：("pass",) / ("block", 编号, 类别)；定不了返回 None。
     词表命中不在这里定：它只是线索，交给 _classify 让模型结合上下文裁决（模型不可用时才按词表拦）。"""
     with _guard():
-        return _cached(text)
+        return _cached(text, ctx)
 
 
 def _record_usage(chat, ctx: dict, ok: bool) -> None:
@@ -171,7 +174,7 @@ def check_items_sync(items, ctx: dict) -> None:
         return
     joined = "\n\n".join(todo)
     with _guard():
-        result = _cached(joined)          # 合并文本也先看缓存：重复拦截不重新分类，放行后分类器不可用也能过
+        result = _cached(joined, ctx)     # 合并文本也先看缓存：重复拦截不重新分类，放行后分类器不可用也能过
     if result is None:
         result = _classify(joined, ctx)
     if result[0] == "block":
