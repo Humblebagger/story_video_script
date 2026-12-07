@@ -331,6 +331,9 @@ def view(uid: str, nid: Optional[str] = None) -> dict:
     out["last_error"], out["last_error_msg"] = public.error_pair({"error_msg": err}) if err else (None, None)
     out["signals"], out["enough"] = actions, actions >= P.MIN_USER_ACTIONS
     out["signals_missing"] = max(0, P.MIN_USER_ACTIONS - actions)
+    failed_at = state.get("last_error_at_count")      # 失败冷却：还需几次生成才重试（不暴露内部计数原值）
+    out["retry_after_count"] = (max(0, P.RETRY_AFTER - (int(state.get("gen_count") or 0) - int(failed_at)))
+                                if failed_at is not None else 0)
     return out
 
 

@@ -71,7 +71,7 @@ def _maybe_start(uid: str, nid: Optional[str], state: dict) -> bool:
 def _run(uid: str, nid: Optional[str]) -> None:
     """整理一次。开始时再判断一遍（排队期间可能被关掉或清空）。"""
     layer = P.NOVEL if nid else P.USER
-    chat, ok = None, False
+    chat, ok, epoch = None, False, None
     try:
         state = store.load(uid, nid)
         signals = _signals(uid, nid)
@@ -91,7 +91,7 @@ def _run(uid: str, nid: Optional[str]) -> None:
                 safety_gate.check_sync(text, ctx)      # 被拦抛 SafetyBlocked：这次结果丢弃
         _apply(uid, nid, layer, epoch, out)
     except Exception as e:  # noqa: BLE001
-        _fail(uid, nid, e)
+        _fail(uid, nid, e, epoch)
     finally:
         if chat is not None:
             _record_usage(uid, nid, chat, ok)
@@ -112,16 +112,26 @@ def _apply(uid: str, nid: Optional[str], layer: str, epoch: int, out: dict) -> N
     store.update(uid, nid, fn)
 
 
-def _fail(uid: str, nid: Optional[str], e: BaseException) -> None:
-    """失败只记在状态上：消息对象（带代码），至少再过 RETRY_AFTER 次生成才重试。"""
+def _fail(uid: str, nid: Optional[str], e: BaseException, epoch: Optional[int]) -> None:
+    """失败只记在状态上：消息对象（带代码），至少再过 RETRY_AFTER 次生成才重试。
+    epoch 是任务开始时的代数；写之前确认没变（整理期间用户清空了就不写，只记日志）。epoch 为 None（还没读到状态就失败）不写。"""
     if isinstance(e, ValueError) and not getattr(e, "code", None):
         m = msg("preference.bad_output")               # 模型输出不是合法的 JSON 对象
     elif error_refs.expected(e):
         m = e.as_msg()                                 # 内容检查拦截、已映射的模型服务错误等
     else:
         m = error_refs.unexpected(e, "preference.failed", user_id=uid, where=f"preference {nid or 'user'}")
+    if epoch is None:
+        log.warning("偏好整理在读取状态前失败 %s", type(e).__name__)  # i18n: internal
+        return
+
+    def fn(s: dict) -> None:
+        if int(s.get("epoch") or 0) != epoch:
+            log.info("偏好整理失败但期间已清空，错误不写入 %s", type(e).__name__)  # i18n: internal
+            return
+        s.update(last_error=m, last_error_at_count=int(s.get("gen_count") or 0))
     try:
-        store.update(uid, nid, lambda s: s.update(last_error=m, last_error_at_count=int(s.get("gen_count") or 0)))
+        store.update(uid, nid, fn)
     except Exception as e2:  # noqa: BLE001
         log.warning("偏好失败状态写入失败 %s", type(e2).__name__)  # i18n: internal
 

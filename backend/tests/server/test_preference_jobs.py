@@ -145,14 +145,17 @@ def main() -> int:
     assert (s["next_at"], s["script"]) == (100, "")
     assert S.view(u4, n4)["last_error_msg"]["code"] == "preference.bad_output"
     calls = len(CALLS)
+    v = S.view(u4, n4)
+    assert v["retry_after_count"] == 10 and "last_error_at_count" not in v, v
     for _ in range(9):
         J.bump(u4, n4)
     assert len(CALLS) == calls, "失败后 10 次内不重试"
+    assert S.view(u4, n4)["retry_after_count"] == 1
     ANSWERS[:] = [GOOD_N]
     J.bump(u4, n4)
     s = S.load(u4, n4)
     assert len(CALLS) == calls + 1 and s["last_error"] is None and s["last_error_at_count"] is None and s["next_at"] == 200
-    J._fail(u4, n4, RuntimeError("boom"))
+    J._fail(u4, n4, RuntimeError("boom"), int(S.load(u4, n4)["epoch"]))
     s = S.load(u4, n4)
     assert s["last_error"]["code"] == "preference.failed" and s["last_error"]["ref"], s["last_error"]
     print("4. 失败与重试间隔 ✓")
@@ -195,6 +198,16 @@ def main() -> int:
     s = S.load(u8, n8)
     assert (s["script"], s["gen_count"], s["next_at"]) == ("", 0, 100), s
     print("8. 清空作废进行中的整理 ✓")
+
+    # 8b. 整理期间用户清空了、随后整理失败：错误不写进刚清空的状态
+    u8b, n8b = fresh(81)
+    at(u8b, n8b, 99)
+    ANSWERS[:] = [lambda _m: (S.clear(u8b, n8b), "不是 JSON")[1]]
+    J.bump(u8b, n8b)
+    s = S.load(u8b, n8b)
+    assert (s["last_error"], s["last_error_at_count"], s["gen_count"]) == (None, None, 0), s
+    assert not J._running
+    print("8b. 清空后整理失败不写错误 ✓")
 
     # 9. 用户层：合并各作品的线索与现有偏好；清空之后不读之前的线索
     u9 = user(9)
