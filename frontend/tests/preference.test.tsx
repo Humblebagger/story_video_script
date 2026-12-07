@@ -24,7 +24,7 @@ const base = (over: Pref = {}): Pref => ({
 let me = base()
 let novel = base({ gen_count: 37, next_at: 100, script: '多用近景', video: '冷色调，慢推' })
 const calls: { method: string; path: string; body: Pref | null }[] = []
-const mode = { blockSave: false, down: false }
+const mode = { blockSave: false, down: false, hold: null as Promise<void> | null }
 g.fetch = async (url: string, init?: { method?: string; body?: string }) => {
   const path = String(url).replace(/^\/api/, '')
   const method = init?.method ?? 'GET'
@@ -50,9 +50,16 @@ g.fetch = async (url: string, init?: { method?: string; body?: string }) => {
                         message: '偏好文字不符合使用规范，未保存（转换用；类别：色情）', ref: 'AB12CD34' })
     }
     set({ ...both(body!.script, body!.video), source: 'manual', suggestion: null })
-    return json(get())
+    const snap = { ...get() }
+    if (mode.hold) await mode.hold          // 测试里让请求悬着，模拟用户在请求期间继续输入
+    return json(snap)
   }
-  if (rest === '' && method === 'PATCH') { set({ enabled: body!.enabled }); return json(get()) }
+  if (rest === '' && method === 'PATCH') {
+    set({ enabled: body!.enabled })
+    const snap = { ...get() }
+    if (mode.hold) await mode.hold
+    return json(snap)
+  }
   if (rest === '/suggestion/accept' && method === 'POST') {
     const s = get().suggestion as Pref
     set({ ...both(s.script, s.video), source: 'auto', suggestion: null })
@@ -336,6 +343,85 @@ const last = () => calls[calls.length - 1]
   must(/still (record|log)/i.test(e) && /user level/i.test(e) && /novel level/i.test(e) && /erase|wipe/i.test(e),
     `英文说明，实为 ${e}`)
   console.log('12. 收集说明 ✓')
+}
+
+// 13. 切换界面语言会重新读取，但不冲掉没保存的输入；没改过的字段照常跟着服务端
+{
+  const { useI18n } = await import('../src/i18n/core')
+  let setLoc: (l: 'zh' | 'en') => void = () => {}
+  const Grab = () => { setLoc = useI18n().setLocale; return null }
+  novel = base({ script: '服务器脚本', video: '服务器画面', source: 'manual' })
+  await mount(<><Grab /><PreferencePanel nid="n1" /></>)
+  await typeIn(area('pref-script'), '写了一半')
+  novel = base({ script: '服务器脚本', video: '服务器画面', source: 'manual', lang: 'en' })
+  await act(async () => { setLoc('en') })
+  await settle()
+  must(last().method === 'GET' && last().path === '/novels/n1/preference?lang=en', `切语言重读，实为 ${last().path}`)
+  must(area('pref-script').value === '写了一半', `切语言保留草稿，实为 ${area('pref-script').value}`)
+  must(byId('pref-dirty')?.textContent === 'Unsaved changes', '仍提示有未保存的修改')
+  must(area('pref-video').value === '服务器画面', '没改过的字段跟着服务端')
+  novel = base({ script: '服务器脚本', video: '新画面', source: 'manual' })
+  await act(async () => { setLoc('zh') })
+  await settle()
+  must(area('pref-video').value === '新画面' && area('pref-script').value === '写了一半', '没改过的字段更新、改过的保留')
+  console.log('13. 切语言保留草稿 ✓')
+}
+
+// 14. 保存进行中继续输入：响应回来后不丢；没再输入则回到干净
+{
+  me = base({ script: 'S0' })
+  await mount(<PreferencePanel />)
+  await typeIn(area('pref-script'), 'B')
+  let release: () => void = () => {}
+  mode.hold = new Promise<void>((r) => { release = r })
+  await click(byId('pref-save'))
+  await typeIn(area('pref-script'), 'C')
+  release(); mode.hold = null
+  await settle()
+  must(me.script === 'B', '服务端存的是提交时的值')
+  must(area('pref-script').value === 'C', `期间输入不丢，实为 ${area('pref-script').value}`)
+  must(!!byId('pref-dirty'), '仍算未保存')
+  await click(byId('pref-save'))
+  must(me.script === 'C' && !byId('pref-dirty') && area('pref-script').value === 'C', '再保存后干净')
+  console.log('14. 保存期间输入不丢 ✓')
+}
+
+// 15. 开关请求期间输入不丢（输入框原本干净或已有草稿都一样）
+{
+  me = base({ script: 'S0' })
+  await mount(<PreferencePanel />)
+  let release: () => void = () => {}
+  mode.hold = new Promise<void>((r) => { release = r })
+  const box = byId('pref-enabled') as unknown as HTMLInputElement
+  await act(async () => { box.click() })
+  await settle()
+  await typeIn(area('pref-script'), 'E')
+  release(); mode.hold = null
+  await settle()
+  must(me.enabled === false && area('pref-script').value === 'E' && !!byId('pref-dirty'), `干净时开关期间输入不丢，实为 ${area('pref-script').value}`)
+  mode.hold = new Promise<void>((r) => { release = r })
+  await act(async () => { (byId('pref-enabled') as unknown as HTMLInputElement).click() })
+  await settle()
+  await typeIn(area('pref-script'), 'F')
+  release(); mode.hold = null
+  await settle()
+  must(me.enabled === true && area('pref-script').value === 'F' && !!byId('pref-dirty'), '有草稿时也不丢')
+  console.log('15. 开关期间输入不丢 ✓')
+}
+
+// 16. 失败冷却期：不显示「整理中」，提示还需几次后重试；中英文
+{
+  novel = base({ gen_count: 120, next_at: 100, video: '', enough: true, retry_after_count: 4,
+                 last_error: 'x', last_error_msg: { code: 'preference.bad_output', params: {} } })
+  await mount(<PreferencePanel nid="n1" />)
+  must(byId('pref-progress')!.textContent === '已生成 120/100 · 上次整理失败，再生成 4 次后重试', `冷却期，实为 ${byId('pref-progress')!.textContent}`)
+  await mount(<PreferencePanel nid="n1" />, 'en')
+  must(byId('pref-progress')!.textContent === 'Generated 120/100 · Last tidy failed; will retry after 4 more generations',
+    `英文冷却期，实为 ${byId('pref-progress')!.textContent}`)
+  novel = base({ gen_count: 120, next_at: 100, video: '', enough: true, retry_after_count: 0 })
+  await mount(<PreferencePanel nid="n1" />)
+  must(byId('pref-progress')!.textContent!.includes('整理中'), '冷却结束回到整理中')
+  console.log('16. 冷却期提示 ✓')
 }
 
 console.log('\nALL PASS')

@@ -1175,4 +1175,6 @@ export interface PreferenceState {
   enough: boolean
   /** 距离够数还差几条用户动作线索 */
   signals_missing?: number
+  /** 上次整理失败后还需再生成几次才重试（0 表示不在冷却期） */
+  retry_after_count?: number
 }

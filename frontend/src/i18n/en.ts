@@ -1471,6 +1471,7 @@ export const en: BaseMessages = {
     notEnough: 'Not enough signals yet',
     notEnoughN: 'Not enough signals yet ({n} more needed)',
     statusBusy: 'Tidying up, or will tidy on the next generation',
+    statusRetry: 'Last tidy failed; will retry after {n} more generations',
     statusOff: 'Off, so nothing is tidied; turn it on and the next generation will tidy',
     aboutSum: 'What is collected',
     unsaved: 'Unsaved changes',

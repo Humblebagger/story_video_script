@@ -1465,6 +1465,7 @@ export const zh = {
     notEnough: '线索还不够',
     notEnoughN: '线索还不够（还差 {n} 条）',
     statusBusy: '整理中或将在下次生成时整理',
+    statusRetry: '上次整理失败，再生成 {n} 次后重试',
     statusOff: '已关闭，不会整理；重新打开后下次生成即整理',
     unsaved: '有未保存的修改',
     acceptOverwriteTitle: '采纳建议？',

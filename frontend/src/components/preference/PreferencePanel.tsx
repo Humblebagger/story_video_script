@@ -21,51 +21,66 @@ export function PreferencePanel({ nid }: { nid?: string }) {
   const [failed, setFailed] = useState('')
   const [script, setScript] = useState('')
   const [video, setVideo] = useState('')
+  const [base, setBase] = useState({ script: '', video: '' })     // 基线：最近一次从服务端采纳的值
   const [busy, setBusy] = useState(false)
+  // 同步镜像：请求回来时闭包里的值已过期，要用最新的输入与基线判断「有没有被改过」
+  const cur = useRef({ script: '', video: '' })
+  const baseRef = useRef({ script: '', video: '' })
 
-  /** 用服务器返回的状态更新界面；keepInput 为真时不动输入框（里面有没保存的修改） */
-  const adopt = useCallback((s: PreferenceState, keepInput = false) => {
+  const editScript = (v: string) => { cur.current.script = v; setScript(v) }
+  const editVideo = (v: string) => { cur.current.video = v; setVideo(v) }
+
+  /** 用服务器返回的状态更新界面。输入框只在当前值仍等于基线（没被改过）时才跟着更新；
+   *  被改过的保留草稿，基线仍更新到服务端值，所以草稿与服务端不同就算「有未保存的修改」。
+   *  force（采纳、清空这类明确要覆盖输入的操作）无条件覆盖。 */
+  const adopt = useCallback((s: PreferenceState, force = false) => {
     setState(s)
-    if (!keepInput) {
-      setScript(s.script)
-      setVideo(s.video ?? '')
-    }
+    const next = { script: s.script, video: s.video ?? '' }
+    if (force || cur.current.script === baseRef.current.script) { cur.current.script = next.script; setScript(next.script) }
+    if (force || cur.current.video === baseRef.current.video) { cur.current.video = next.video; setVideo(next.video) }
+    baseRef.current = next
+    setBase(next)
     setFailed('')
   }, [])
 
-  // 换作品、换界面语言都重新读一次（读取时把语言带给后端，整理出的文字跟随它）
+  // 换作品：整个重置（别的作品的草稿不该带过来）
   useEffect(() => {
-    let alive = true
     setState(null)
     setFailed('')
+    cur.current = { script: '', video: '' }
+    baseRef.current = { script: '', video: '' }
+    setScript(''); setVideo(''); setBase({ script: '', video: '' })
+  }, [nid])
+
+  // 换作品、换界面语言都重新读一次（读取时把语言带给后端，整理出的文字跟随它）；
+  // 换语言不清空界面，草稿按基线规则保留
+  useEffect(() => {
+    let alive = true
     getPreference(nid)
       .then((s) => { if (alive) adopt(s) })
       .catch((e) => { if (alive) setFailed(errText(e)) })
     return () => { alive = false }
   }, [nid, locale, adopt])
 
-  // 窗口重新获得焦点时再读一次（不轮询）；输入框里有没保存的修改时只更新状态、不动输入
-  const dirtyRef = useRef(false)
+  // 窗口重新获得焦点时再读一次（不轮询），同样按基线规则更新
   useEffect(() => {
     let alive = true
     const refresh = () => {
       getPreference(nid)
-        .then((s) => { if (alive) adopt(s, dirtyRef.current) })
+        .then((s) => { if (alive) adopt(s) })
         .catch(() => { /* 刷新失败保持现状 */ })
     }
     window.addEventListener('focus', refresh)
     return () => { alive = false; window.removeEventListener('focus', refresh) }
   }, [nid, locale, adopt])
 
-  const isDirty = (s: PreferenceState | null) =>
-    !!s && (script !== s.script || (!!nid && video !== (s.video ?? '')))
+  const isDirty = () => script !== base.script || (!!nid && video !== base.video)
 
-  /** keep：输入框里有没保存的修改时，开关、忽略建议这类操作只更新其他字段，不覆盖输入 */
-  const run = async (fn: () => Promise<PreferenceState>, done: string, keep = false) => {
-    const keepInput = keep && isDirty(state)
+  /** force：采纳、清空会覆盖输入框；其余操作（保存、开关、忽略建议）按基线规则，期间继续输入的内容不丢 */
+  const run = async (fn: () => Promise<PreferenceState>, done: string, force = false) => {
     setBusy(true)
     try {
-      adopt(await fn(), keepInput)
+      adopt(await fn(), force)
       notice.ok(done)
     } catch (e) {
       notice.err(t('pref.failed'), errText(e))
@@ -80,7 +95,7 @@ export function PreferencePanel({ nid }: { nid?: string }) {
       body: t(nid ? 'pref.clearBodyNovel' : 'pref.clearBodyUser'),
       action: t('pref.clear'), danger: true,
     })
-    if (ok) await run(() => clearPreference(nid), t('pref.cleared'))
+    if (ok) await run(() => clearPreference(nid), t('pref.cleared'), true)
   }
 
   if (!state) {
@@ -92,19 +107,19 @@ export function PreferencePanel({ nid }: { nid?: string }) {
   }
 
   const accept = async () => {
-    if (isDirty(state)) {       // 采纳会覆盖输入框：有没保存的修改时先问
+    if (isDirty()) {       // 采纳会覆盖输入框：有没保存的修改时先问
       const ok = await ask({ title: t('pref.acceptOverwriteTitle'), body: t('pref.acceptOverwriteBody'), action: t('pref.accept') })
       if (!ok) return
     }
-    await run(() => acceptPreference(nid), t('pref.accepted'))
+    await run(() => acceptPreference(nid), t('pref.accepted'), true)
   }
 
-  const dirty = isDirty(state)
-  dirtyRef.current = dirty
+  const dirty = isDirty()
   const pastAt = state.gen_count >= state.next_at
   const status = !pastAt ? ''
     : !state.enabled ? t('pref.statusOff')
     : !state.enough ? (state.signals_missing ? t('pref.notEnoughN', { n: state.signals_missing }) : t('pref.notEnough'))
+    : state.retry_after_count ? t('pref.statusRetry', { n: state.retry_after_count })
     : t('pref.statusBusy')
   const sug = state.suggestion
   return (
@@ -112,17 +127,17 @@ export function PreferencePanel({ nid }: { nid?: string }) {
       <p className="lib__hint">{t(nid ? 'pref.descNovel' : 'pref.descUser')}</p>
       <label className="check">
         <Checkbox checked={state.enabled} disabled={busy} data-testid="pref-enabled"
-                  onChange={(e) => void run(() => setPreferenceEnabled(nid, e.target.checked), t('pref.saved'), true)} />
+                  onChange={(e) => void run(() => setPreferenceEnabled(nid, e.target.checked), t('pref.saved'))} />
         {t(nid ? 'pref.enableNovel' : 'pref.enableUser')}
       </label>
       <FormField label={t('pref.script')} hint={t('pref.scriptHint')} asLabel>
         <Textarea rows={4} maxLength={300} value={script} data-testid="pref-script"
-                  onChange={(e) => setScript(e.target.value)} />
+                  onChange={(e) => editScript(e.target.value)} />
       </FormField>
       {nid && (
         <FormField label={t('pref.video')} hint={t('pref.videoHint')} asLabel>
           <Textarea rows={2} maxLength={120} value={video} data-testid="pref-video"
-                    onChange={(e) => setVideo(e.target.value)} />
+                    onChange={(e) => editVideo(e.target.value)} />
         </FormField>
       )}
       {dirty && <p className="lib__hint" data-testid="pref-dirty">{t('pref.unsaved')}</p>}
@@ -147,7 +162,7 @@ export function PreferencePanel({ nid }: { nid?: string }) {
               {t('pref.accept')}
             </Button>
             <Button size="sm" variant="ghost" disabled={busy} data-testid="pref-dismiss"
-                    onClick={() => void run(() => dismissPreference(nid), t('pref.dismissed'), true)}>
+                    onClick={() => void run(() => dismissPreference(nid), t('pref.dismissed'))}>
               {t('pref.dismiss')}
             </Button>
           </div>
