@@ -20,6 +20,7 @@ import { hintFor, useTierHint, useWithHint } from '../adminHints'
 import { anyInFlight, batchSummary, firstFrameText, inFlight, mainAction, playableAttempt, precheck, prefAttachedKey, prefAttemptTitle, prefAttempts } from '../film'
 import type { Film } from '../useFilm'
 import { ComposePanel } from './ComposePanel'
+import { PrefNote } from './PrefNote'
 import { rememberOpener } from '../playerFocus'
 import { WaitRow } from './NodeCards'
 import type { AudioMode, FilmClip, FilmFreeNode, FilmSession, FilmSettings } from '../types'
@@ -341,6 +342,7 @@ function CostSummary({ s, film, selected, blocked }: {
           {t('film.panel.rest', { n: next.count, cost: yuan(next.cny) })}
         </Button>
       )}
+      {(next.kind === 'try' || next.kind === 'rest') && <PrefNote phrase={film.prefVideo} />}
       {next.kind === 'none' && (
         <p className="tlc__kfnote">
           {!s.clips.some((c) => c.attempts.some((a) => a.state === 'succeeded')) && s.clips.some(inFlight)
@@ -454,6 +456,7 @@ function ClipDetail({ c, s, film, blocked, onPickShot, onPlay, onCancel }: {
           {flying ? label(FILM_STATE, c.state)
             : t('film.panel.runBtn', { what: t(redo ? 'film.panel.redo' : 'film.panel.make'), cost: yuan(c.estimate_cny) })}
         </Button>
+        <PrefNote phrase={film.prefVideo} />
         <label className="check" title={t('film.panel.muteTip')}>
           <Checkbox checked={c.mute_native} disabled={film.busy}
                     onChange={(e) => void film.mute(c.id, e.target.checked)} />

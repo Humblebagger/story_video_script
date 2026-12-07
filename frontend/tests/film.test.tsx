@@ -117,6 +117,9 @@ function finish(id: string) {
 }
 
 const ok = (data: unknown) => ({ ok: true, status: 200, json: async () => clone(data) })
+/** 作品层偏好（GET /novels/n1/preference）：开关与视频画面短句，提交前用来提示「将附加画面偏好」 */
+let prefState: Record<string, unknown> = { enabled: false, video: '', script: '' }
+let prefDown = false
 const fail = (status: number, detail: unknown) =>
   ({ ok: false, status, statusText: '', text: async () => JSON.stringify({ detail }) })
 
@@ -125,6 +128,7 @@ g.fetch = async (url: string, init?: { method?: string; body?: unknown }) => {
   const method = init?.method ?? 'GET'
   const body = init?.body ? JSON.parse(String(init.body)) : undefined
   if (path === '/render/keyframes') return ok({ keyframes: [] })
+  if (path.startsWith('/novels/n1/preference')) return prefDown ? fail(503, { message: '偏好暂时无法读写' }) : ok(prefState)
   if (path === '/novels/n1/chapters/c1/versions/v1/keyframes') return ok({ shots: [] })
   if (!path.startsWith(R)) throw new Error(`桩后端未实现的路径: ${method} ${path}`)
   const sub = path.slice(R.length)
@@ -325,12 +329,43 @@ film = recount(film!)
 await refresh()
 await click(bar(second))
 must(has('厂商返回失败：内容审核未通过'), '段详情写失败原因')
+
+// 6b. 提交前看到将附加的画面偏好短句（来自 GET /novels/n1/preference）：开着且短句不为空才显示；关着、为空、读不到都不显示
+{
+  const note = () => container.querySelector('[data-testid="pref-will-attach"]')?.textContent ?? null
+  const refocus = async () => {
+    await act(async () => { win.dispatchEvent(new win.Event('focus') as unknown as Event) })
+    await settle()
+  }
+  must(note() === null, '偏好关着：不显示')
+  prefState = { enabled: true, video: '冷色调，慢推', script: '' }
+  await refocus()
+  must(note() === '将附加画面偏好：冷色调，慢推', `开着且有短句：显示，实为 ${note()}`)
+  const run = button('出这一段')
+  must(!!run.parentElement!.querySelector('[data-testid="pref-will-attach"]'), '就在提交按钮旁边')
+  prefState = { enabled: true, video: '   ', script: '' }
+  await refocus()
+  must(note() === null, '短句为空：不显示')
+  prefState = { enabled: false, video: '冷色调，慢推', script: '' }
+  await refocus()
+  must(note() === null, '偏好关着：有短句也不显示')
+  prefState = { enabled: true, video: '冷色调，慢推', script: '' }
+  prefDown = true
+  await refocus()
+  must(note() === null, '读不到偏好：按没有处理，不挡出片')
+  prefDown = false
+  prefState = { enabled: false, video: '', script: '' }
+  await refocus()
+  console.log('6b. 提交前提示将附加的画面偏好 ✓')
+}
+
 let before = calls.length
 await click(button('出这一段（约 ¥25.00）'))
 must(!calls.slice(before).some((c) => c.includes('/run')) && has('确认出片（¥25.00）'), '超过确认线先确认')
 await click(button('确认出片（¥25.00）'))
 must(calls.slice(before).includes(`POST /clips/${second}/run {"expected_cny":25,"lang":"zh"}`), '确认后带金额')
 console.log('6. 单段超线先确认 ✓')
+
 
 // 7. 采用与静音：出过两次的段可以改用第 1 次；原声静音写回
 finish(first)

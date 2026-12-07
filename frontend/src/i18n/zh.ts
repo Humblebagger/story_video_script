@@ -1342,6 +1342,7 @@ export const zh = {
       firstFrame: '首帧：{v}',
       prefAttached: '已附加画面偏好（第 {list} 次）',
       prefAttachedMany: '已附加画面偏好（第 {list} 次）',
+      prefWillAttach: '将附加画面偏好：{phrase}',
       attemptN: '第 {n} 次',
       play: '播放',
       chosenTip: '采用的这一次',

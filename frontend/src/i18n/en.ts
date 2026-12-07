@@ -1348,6 +1348,7 @@ export const en: BaseMessages = {
       firstFrame: 'First frame: {v}',
       prefAttached: 'Look preference appended (take {list})',
       prefAttachedMany: 'Look preference appended (takes {list})',
+      prefWillAttach: 'Look preference to be appended: {phrase}',
       attemptN: 'Take {n}',
       play: 'Play',
       chosenTip: 'The chosen take',

@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ApiError, cancelFilmItem, chooseFilmAttempt, chooseFreeAttempt, conflictCny, createFilm, createFreeNode,
-  deleteFreeNode, filmFileUrl, getFilm, muteFilmClip, patchFilm, patchFreeNode, runFilmClip, runFilmRest, runFreeNode,
+  deleteFreeNode, filmFileUrl, getFilm, getPreference, muteFilmClip, patchFilm, patchFreeNode, runFilmClip, runFilmRest, runFreeNode,
 } from './api'
 import { pokeFilmTasks } from './filmTasks'
 import { primeNotifications } from './notify'
@@ -96,6 +96,23 @@ export function useFilm(version: VersionRef | null | undefined, opts: { active: 
     setStatus(enabled ? 'loading' : 'off')
     if (enabled) void load()
   }, [enabled, load])
+
+  // 提交前要让用户看到将附加的画面偏好：取作品层偏好，开着且有视频画面短句才有，其余为空串（读不到按没有）。
+  // 窗口重新获得焦点时再读一次（用户可能刚在别处改过）
+  const [prefVideo, setPrefVideo] = useState('')
+  useEffect(() => {
+    setPrefVideo('')
+    if (!nid) return
+    let alive = true
+    const read = () => {
+      getPreference(nid)
+        .then((p) => { if (alive) setPrefVideo(p.enabled ? (p.video ?? '').trim() : '') })
+        .catch(() => { if (alive) setPrefVideo('') })
+    }
+    read()
+    window.addEventListener('focus', read)
+    return () => { alive = false; window.removeEventListener('focus', read) }
+  }, [nid])
 
   // 轮询：页签开着且有段在跑 5 秒，否则 30 秒
   useEffect(() => {
@@ -226,6 +243,8 @@ export function useFilm(version: VersionRef | null | undefined, opts: { active: 
 
   return {
     enabled, session, status, error, gate, clockOffset: skew,
+    /** 提交时会附加在提示词末尾的作品层画面偏好短句；关着或为空是空串 */
+    prefVideo,
     /** 关掉操作与读取的错误提示 */
     dismissError: () => { setOpError(null); setReadError(null) },
     busy, confirm, files, load, ensure,

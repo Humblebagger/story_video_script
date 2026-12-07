@@ -19,6 +19,7 @@ import {
   cancelKind, chosenAttempt, copyIndex, inFlight, needsConfirm, playableAttempt, slotsNeeded, tailSources, waitedSec, waitLine,
 } from '../film'
 import { rememberOpener } from '../playerFocus'
+import { PrefNote } from './PrefNote'
 import type { Film } from '../useFilm'
 import type { AssetRole } from '../nodeGraph'
 import { foldTags } from '../shotSheet'
@@ -206,6 +207,7 @@ export function ClipCard({ clip: c, s, film, blocked, hot, fallback, tags, onDer
         <SpendButton text={t(redo ? 'graph.redo' : 'graph.run', { cost: yuan(c.estimate_cny) })} cny={c.estimate_cny}
                      must={c.uncertain || needsConfirm(c, s)} disabled={lock}
                      onSpend={(cny) => film.runClipNow(c.id, cny)} />
+        <PrefNote phrase={film.prefVideo} className="ngv__dim" />
         {(ok.length > 1 || (ok.length === 1 && at < 0)) && (
           <AttemptNav at={at} total={ok.length} disabled={lock} onPick={(k) => void film.choose(c.id, ok[k].i)} />
         )}
@@ -344,6 +346,7 @@ export function FreeCard({ node: n, s, film, blocked, hot, fallback, kfShots, as
                      must={n.uncertain || n.estimate_cny > s.confirm_over_cny}
                      disabled={lock || n.over_refs || !n.prompt.trim()}
                      onSpend={(cny) => film.runFree(n.id, cny)} />
+        <PrefNote phrase={film.prefVideo} className="ngv__dim" />
         {(ok.length > 1 || (ok.length === 1 && at < 0)) && (
           <AttemptNav at={at} total={ok.length} disabled={lock} onPick={(k) => void film.chooseFree(n.id, ok[k].i)} />
         )}

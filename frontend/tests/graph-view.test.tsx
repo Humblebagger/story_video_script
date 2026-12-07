@@ -119,6 +119,7 @@ g.fetch = async (url: string, init?: { method?: string; body?: unknown }) => {
   const method = init?.method ?? 'GET'
   const body = init?.body ? JSON.parse(String(init.body)) : undefined
   if (path === '/render/keyframes') return ok({ keyframes: [] })
+  if (path.startsWith('/novels/n1/preference')) return ok({ enabled: true, video: '冷色调，慢推', script: '' })
   if (path === '/novels/n1/chapters/c1/versions/v1/keyframes') return ok({ shots: [] })
   if (!path.startsWith(R)) throw new Error(`桩后端未实现的路径: ${method} ${path}`)
   const sub = path.slice(R.length)
@@ -271,6 +272,8 @@ await click(button('建立出片会话'))
 must(container.querySelectorAll('.ngv__node--clip').length === film!.clips.length, '每段一张卡')
 must(!!card('asset:C01'), '缺图但被用到的资产也上图')
 must(container.querySelectorAll('[data-edge^="missing:"]').length === film!.clips.length, '每段一条缺图连线')
+must(container.querySelectorAll('.ngv__node--clip [data-testid="pref-will-attach"]').length === film!.clips.length
+     && has('将附加画面偏好：冷色调，慢推'), '每张卡的提交按钮旁都提示将附加的画面偏好')
 console.log(`0. 节点图 ${film!.clips.length} 段 ✓`)
 
 // 1. 选中高亮：选中段与相连的资产亮，其余变淡；侧栏显示这一段；Esc 只取消选中，不关画布
