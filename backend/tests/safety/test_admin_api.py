@@ -4,6 +4,7 @@
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -183,6 +184,58 @@ def main() -> int:
         assert (row9["username"], row9["novel_title"], row9["chapter_title"]) == ("carol", "九", "九一"), row9
         assert row9["user_count"] == 2 and "users" not in row9
         print("9. 同文本多用户显示 ✓")
+
+        # 10. 删除版本、自由节点（L5）：先清归属于它的摘录与理由再删；清不了 503 且不删；只清归属于它的；旧记录（无版本标识）不动
+        nid10 = novels.create_novel(bob["id"], "十")["id"]
+        cid10 = novels.create_chapter(bob["id"], nid10, "十一", text="原文")["id"]
+        for v in ("va", "vb"):
+            novels.create_version(bob["id"], nid10, cid10, v, {}, "原文")
+        c10 = dict(ctx, novel_id=nid10, chapter_id=cid10)
+        ba = store.record_block("版本甲的违规", category="drugs", reason="方法", ctx=dict(c10, version_id="va"))
+        bf = store.record_block("自由节点的违规", category="drugs", reason="方法",
+                                ctx=dict(c10, version_id="va", stage="video", clip_id="F01"))
+        bs = store.record_block("段落的违规", category="drugs", reason="方法",
+                                ctx=dict(c10, version_id="va", stage="video", clip_id="E01-C01"))
+        bb = store.record_block("版本乙的违规", category="drugs", reason="方法", ctx=dict(c10, version_id="vb"))
+        bold = store.record_block("没有版本标识的旧记录", category="drugs", reason="方法", ctx=dict(c10, version_id=None))
+        real_free_delete, real_render_dir = app_mod.render_free.delete, app_mod.novels.render_dir
+        deleted = []
+        app_mod.render_free.delete = lambda root, fid: deleted.append(fid) or {"clips": [], "free": []}
+        app_mod.novels.render_dir = lambda *_a: Path(_TMP.name)
+        app_mod._film_view = lambda s, lenient=False: s
+        store._write = boom
+        try:
+            r = c.delete(f"/novels/{nid10}/chapters/{cid10}/versions/va/render/free/F01", headers=B)
+            assert r.status_code == 503 and r.json()["detail"]["code"] == "safety.purge_failed" and deleted == [], r.text
+            r = c.delete(f"/novels/{nid10}/chapters/{cid10}/versions/va", headers=B)
+            assert r.status_code == 503 and r.json()["detail"]["code"] == "safety.purge_failed", r.text
+        finally:
+            store._write = real_write
+        assert novels.get_version(bob["id"], nid10, cid10, "va")["id"] == "va", "清理失败：版本保持不删"
+        assert store.find_block(bf)["excerpt"] == "自由节点的违规"
+        c.delete(f"/novels/{nid10}/chapters/{cid10}/versions/va/render/free/F01", headers=B)
+        assert deleted == ["F01"] and store.find_block(bf)["excerpt"] == "" and store.find_block(bf)["reason"] == ""
+        assert store.find_block(bs)["excerpt"] == "段落的违规" and store.find_block(ba)["excerpt"] == "版本甲的违规", "只清那个节点的"
+        app_mod.render_free.delete, app_mod.novels.render_dir = real_free_delete, real_render_dir
+        assert c.delete(f"/novels/{nid10}/chapters/{cid10}/versions/va", headers=B).status_code == 200
+        assert store.find_block(ba)["excerpt"] == "" and store.find_block(bs)["excerpt"] == ""
+        assert store.find_block(bb)["excerpt"] == "版本乙的违规" and store.find_block(bold)["excerpt"] == "没有版本标识的旧记录"
+        assert c.delete(f"/novels/{nid10}/chapters/{cid10}/versions/nope", headers=B).status_code == 404
+        print("10. 删版本、删自由节点清摘录 ✓")
+
+        # 11. 90 天清理（L5）：管理员读取列表时也触发（每天最多一次）
+        old = store.record_block("九十天前的违规", category="drugs", reason="方法", ctx=c10)
+        for r_ in store._blocks_data():
+            if r_["id"] == old:
+                r_["at"] = "2020-01-01T00:00:00+00:00"
+        assert store.find_block(old)["excerpt"] == "九十天前的违规"
+        store._last_cleanup = time.monotonic()                      # 刚清过：读列表不再清
+        c.get("/admin/safety/blocks", headers=H)
+        assert store.find_block(old)["excerpt"] == "九十天前的违规", "每天最多一次"
+        store._last_cleanup = time.monotonic() - store.CLEANUP_EVERY_SEC - 1       # 超过一天
+        rows = c.get("/admin/safety/blocks", headers=H).json()["blocks"]
+        assert next(x for x in rows if x["id"] == old)["excerpt"] == "", "读取列表时到期清理"
+        print("11. 读取列表时触发到期清理 ✓")
 
     print("\nALL PASS")
     return 0

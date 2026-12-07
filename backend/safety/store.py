@@ -386,6 +386,29 @@ def _cleanup_quietly() -> None:
         log.warning("拦截记录清理失败：%r", e)  # i18n: internal
 
 
+cleanup_quietly = _cleanup_quietly      # 管理员读取列表时也触发（每天最多一次）
+
+
+def purge_item(user_id: str, novel_id: str, chapter_id: str, version_id: str, clip_id: Optional[str] = None) -> int:
+    """用户删了某个版本（clip_id 为空）或其中的自由节点：归属于它的拦截记录的摘录与理由清空。
+    只认记录里写着版本（及节点）标识的归属；没带标识的旧记录照旧等 90 天到期。写盘失败抛 OSError（调用方据此不删）。返回清了几条。"""
+    n = 0
+    with _txn():
+        for r in _blocks_data():
+            if (r.get("user_id"), r.get("novel_id"), r.get("chapter_id"), r.get("version_id")) \
+                    != (user_id, novel_id, chapter_id, version_id):
+                continue
+            if clip_id is not None and r.get("clip_id") != clip_id:
+                continue
+            if r.get("excerpt") or r.get("reason"):
+                r["excerpt"], r["reason"] = "", ""
+                n += 1
+        if n:
+            _save_blocks()
+    _cleanup_quietly()
+    return n
+
+
 def purge(user_id: str, novel_id: Optional[str] = None, chapter_id: Optional[str] = None) -> int:
     """用户删了作品或章节：对应记录的摘录与理由清空，并把这个范围记进已删范围（持久化），
     之后迟到的拦截记录不再保存摘录与理由。写盘失败抛 OSError（调用方据此不删作品，可重试）。返回清了几条。"""

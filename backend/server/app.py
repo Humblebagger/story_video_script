@@ -684,6 +684,15 @@ def _purge_safety(user_id: str, nid: str, cid: Optional[str] = None) -> None:
         raise HTTPException(503, detail=msg("safety.purge_failed"))
 
 
+def _purge_safety_item(user_id: str, nid: str, cid: str, vid: str, clip_id: Optional[str] = None) -> None:
+    """用户要删某个版本或自由节点：先清归属于它的拦截摘录与理由；清不了抛 503（safety.purge_failed），调用方不删。"""
+    try:
+        safety_store.purge_item(user_id, nid, cid, vid, clip_id)
+    except OSError as e:
+        log.warning("清空拦截摘录失败 user=%s novel=%s %s", user_id, nid, type(e).__name__)  # i18n: internal
+        raise HTTPException(503, detail=msg("safety.purge_failed"))
+
+
 @app.delete("/novels/{nid}")
 def novels_delete(nid: str, user: dict = Depends(novel_user)):
     _novel_call(novels.get_novel, user["id"], nid)          # 不存在先 404，不留已删范围
@@ -954,6 +963,10 @@ def versions_update(nid: str, cid: str, vid: str,
 
 @app.delete("/novels/{nid}/chapters/{cid}/versions/{vid}")
 def versions_delete(nid: str, cid: str, vid: str, user: dict = Depends(novel_user)):
+    chapter = _novel_call(novels.get_chapter, user["id"], nid, cid)
+    if chapter.get("adopted_version") != vid:               # 采用中的版本删不掉（409），不为它白清摘录
+        _novel_call(novels.get_version, user["id"], nid, cid, vid)      # 不存在先 404
+        _purge_safety_item(user["id"], nid, cid, vid)       # 先清再删：清理失败版本保持不删
     _novel_call(novels.delete_version, user["id"], nid, cid, vid)
     return {"deleted": vid}
 
@@ -1534,6 +1547,7 @@ def render_free_patch(nid: str, cid: str, vid: str, fid: str, body: FreePatchBod
 def render_free_delete(nid: str, cid: str, vid: str, fid: str, user: dict = Depends(novel_user)):
     """删节点与只属于它的文件。在跑或被别的节点当尾帧来源时 409。"""
     root = _novel_call(novels.render_dir, user["id"], nid, cid, vid)
+    _purge_safety_item(user["id"], nid, cid, vid, fid)      # 先清再删：清理失败节点保持不删
     s = _render_call(render_free.delete, root, fid)
     return _film_view(s)
 
@@ -2694,6 +2708,7 @@ def admin_safety_blocks(status: Optional[Literal["blocked", "released"]] = None,
                         ref: Optional[str] = Query(None, max_length=32),
                         user: dict = Depends(admin_user)):
     """拦截列表（含摘录，属于用户内容）：每次查看都写审计。"""
+    safety_store.cleanup_quietly()                      # 读取列表时也顺带做到期清理（每天最多一次）
     try:
         rows = [_safety_row(r) for r in safety_store.list_blocks(status=status, days=days, ref=ref)]
     except OSError as e:
