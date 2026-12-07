@@ -158,6 +158,21 @@ def main() -> int:
     J._fail(u4, n4, RuntimeError("boom"), int(S.load(u4, n4)["epoch"]))
     s = S.load(u4, n4)
     assert s["last_error"]["code"] == "preference.failed" and s["last_error"]["ref"], s["last_error"]
+
+    # 4b. 读到状态后、读线索时 I/O 异常：也按失败写回并进入冷却
+    u4b, n4b = fresh(40)
+    at(u4b, n4b, 99)
+    real_signals = J._signals
+
+    def sig_boom(*_a, **_k):
+        raise OSError("disk gone")
+    J._signals = sig_boom
+    try:
+        J._run(u4b, n4b)
+    finally:
+        J._signals = real_signals
+    s = S.load(u4b, n4b)
+    assert s["last_error"] and s["last_error_at_count"] == 99, s
     print("4. 失败与重试间隔 ✓")
 
     # 5. 输出被内容检查拦下：丢弃结果，last_error 记 safety.blocked

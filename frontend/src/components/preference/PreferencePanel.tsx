@@ -26,6 +26,7 @@ export function PreferencePanel({ nid }: { nid?: string }) {
   // 同步镜像：请求回来时闭包里的值已过期，要用最新的输入与基线判断「有没有被改过」
   const cur = useRef({ script: '', video: '' })
   const baseRef = useRef({ script: '', video: '' })
+  const readSeq = useRef(0)       // 读取请求序号：只采纳最新一次读取的响应，先发后到的旧响应丢弃
 
   const editScript = (v: string) => { cur.current.script = v; setScript(v) }
   const editVideo = (v: string) => { cur.current.video = v; setVideo(v) }
@@ -56,9 +57,10 @@ export function PreferencePanel({ nid }: { nid?: string }) {
   // 换语言不清空界面，草稿按基线规则保留
   useEffect(() => {
     let alive = true
+    const seq = ++readSeq.current
     getPreference(nid)
-      .then((s) => { if (alive) adopt(s) })
-      .catch((e) => { if (alive) setFailed(errText(e)) })
+      .then((s) => { if (alive && seq === readSeq.current) adopt(s) })
+      .catch((e) => { if (alive && seq === readSeq.current) setFailed(errText(e)) })
     return () => { alive = false }
   }, [nid, locale, adopt])
 
@@ -66,8 +68,9 @@ export function PreferencePanel({ nid }: { nid?: string }) {
   useEffect(() => {
     let alive = true
     const refresh = () => {
+      const seq = ++readSeq.current
       getPreference(nid)
-        .then((s) => { if (alive) adopt(s) })
+        .then((s) => { if (alive && seq === readSeq.current) adopt(s) })
         .catch(() => { /* 刷新失败保持现状 */ })
     }
     window.addEventListener('focus', refresh)
@@ -80,7 +83,9 @@ export function PreferencePanel({ nid }: { nid?: string }) {
   const run = async (fn: () => Promise<PreferenceState>, done: string, force = false) => {
     setBusy(true)
     try {
-      adopt(await fn(), force)
+      const s = await fn()
+      readSeq.current++                // 操作的结果比还在路上的读取新：那些读取作废
+      adopt(s, force)
       notice.ok(done)
     } catch (e) {
       notice.err(t('pref.failed'), errText(e))

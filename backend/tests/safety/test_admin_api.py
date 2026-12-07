@@ -331,6 +331,46 @@ def main() -> int:
                 app_mod.audit.write = real_audit
             c.get("/admin/safety/blocks", headers=H)
             assert views() == v0 + 6, "审计失败那次不占去重名额"
+            # 同一编号的不同写法只写一条（与列表筛选同一口径）
+            v1 = views()
+            c.get("/admin/safety/blocks?ref=ab-cd1234", headers=H)
+            c.get("/admin/safety/blocks?ref=ABCD%201234", headers=H)
+            c.get("/admin/safety/blocks?ref=abcd1234", headers=H)
+            assert views() == v1 + 1, "同编号不同写法只写一条"
+            # 并发：第一个请求的审计写入还没完成（阻塞）时，第二个同键请求仍然写审计
+            now[0] += 700
+            import threading
+            v2 = views()
+            entered, gate_ev = threading.Event(), threading.Event()
+            calls = [0]
+
+            def slow_write(*a, **k):
+                calls[0] += 1
+                if calls[0] == 1:
+                    entered.set()
+                    gate_ev.wait(5)
+                return real_audit(*a, **k)
+            app_mod.audit.write = slow_write
+            try:
+                t = threading.Thread(target=lambda: c.get("/admin/safety/blocks?status=released", headers=H))
+                t.start()
+                assert entered.wait(5)
+                c.get("/admin/safety/blocks?status=released", headers=H)     # 第二个同键请求：第一个还没写完
+                gate_ev.set()
+                t.join(5)
+            finally:
+                app_mod.audit.write = real_audit
+            assert views() == v2 + 2, "首次审计未完成时，同键请求不跳过审计（允许重复，不许漏写）"
+            # 第一个请求的审计写失败，第二个同键请求照写
+            now[0] += 700
+            v3 = views()
+            app_mod.audit.write = audit_boom
+            try:
+                assert c.get("/admin/safety/blocks?status=released", headers=H).status_code == 503
+            finally:
+                app_mod.audit.write = real_audit
+            c.get("/admin/safety/blocks?status=released", headers=H)
+            assert views() == v3 + 1
         finally:
             app_mod._safety_view_clock = real_clock
         print("13. 查看审计去重 ✓")

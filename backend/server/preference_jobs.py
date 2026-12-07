@@ -74,10 +74,11 @@ def _run(uid: str, nid: Optional[str]) -> None:
     chat, ok, epoch = None, False, None
     try:
         state = store.load(uid, nid)
+        epoch = int(state.get("epoch") or 0)           # 读到状态就取代数：之后任何一步失败都能按失败写回
         signals = _signals(uid, nid)
         if not P.due(state, P.user_actions(signals)):
             return
-        epoch, lang = int(state.get("epoch") or 0), state.get("lang") or "zh"
+        lang = state.get("lang") or "zh"
         prev = {"script": state.get("script") or "", "video": state.get("video") or ""}
         chat = _make_chat()
         if nid:

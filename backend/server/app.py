@@ -2709,21 +2709,18 @@ _safety_view_lock = threading.Lock()
 
 
 def _safety_view_due(admin_id: str, filters: tuple) -> bool:
-    """这次查看要不要写审计；要写则同时记下时刻。"""
+    """这次查看要不要写审计：10 分钟内已写过同键就不用。只查不登记，登记在审计写成功之后（_safety_view_done）。"""
     now = _safety_view_clock()
-    key = (admin_id, filters)
     with _safety_view_lock:
         for k in [k for k, t in _safety_view_seen.items() if now - t >= SAFETY_VIEW_DEDUP_SEC]:
             del _safety_view_seen[k]
-        if key in _safety_view_seen:
-            return False
-        _safety_view_seen[key] = now
-        return True
+        return (admin_id, filters) not in _safety_view_seen
 
 
-def _safety_view_forget(admin_id: str, filters: tuple) -> None:
+def _safety_view_done(admin_id: str, filters: tuple) -> None:
+    """审计写成功后登记。并发同键请求在登记前到达会各写一条（允许偶发重复，不允许漏写）。"""
     with _safety_view_lock:
-        _safety_view_seen.pop((admin_id, filters), None)
+        _safety_view_seen[(admin_id, filters)] = _safety_view_clock()
 
 
 @app.get("/admin/safety/blocks")
@@ -2749,14 +2746,12 @@ def admin_safety_blocks(status: Optional[Literal["blocked", "released"]] = None,
         rows = [_safety_row(r) for r in found[offset:offset + limit]]
     except OSError as e:
         raise _safety_storage_error(e)
-    if _safety_view_due(user["id"], (status, days, ref)):
-        try:
-            _safety_audit(user, "view_safety_blocks", None, None,
-                          {"status": status, "days": days, "ref": ref, "focus": focus, "n": total,
-                           "offset": offset, "limit": limit})
-        except HTTPException:
-            _safety_view_forget(user["id"], (status, days, ref))     # 审计没写进去：不算已审计，下次照写
-            raise
+    vkey = (status, days, error_refs.normalize(ref) if ref else None)     # 编号与列表筛选同一口径
+    if _safety_view_due(user["id"], vkey):
+        _safety_audit(user, "view_safety_blocks", None, None,
+                      {"status": status, "days": days, "ref": ref, "focus": focus, "n": total,
+                       "offset": offset, "limit": limit})
+        _safety_view_done(user["id"], vkey)             # 写成功才登记；写失败抛 503，不占名额
     return {"blocks": _with_username(rows, "last_user_id"), "total": total, "offset": offset, "limit": limit}
 
 

@@ -24,7 +24,7 @@ const base = (over: Pref = {}): Pref => ({
 let me = base()
 let novel = base({ gen_count: 37, next_at: 100, script: '多用近景', video: '冷色调，慢推' })
 const calls: { method: string; path: string; body: Pref | null }[] = []
-const mode = { blockSave: false, down: false, hold: null as Promise<void> | null }
+const mode = { blockSave: false, down: false, hold: null as Promise<void> | null, getHolds: [] as (Promise<void> | null)[] }
 g.fetch = async (url: string, init?: { method?: string; body?: string }) => {
   const path = String(url).replace(/^\/api/, '')
   const method = init?.method ?? 'GET'
@@ -41,7 +41,12 @@ g.fetch = async (url: string, init?: { method?: string; body?: string }) => {
   const get = () => (isNovel ? novel : me)
   const set = (p: Pref) => { if (isNovel) novel = { ...novel, ...p }; else me = { ...me, ...p } }
   const both = (script: unknown, video: unknown) => ({ script, ...(isNovel ? { video } : {}) })
-  if (rest === '' && method === 'GET') return json(get())
+  if (rest === '' && method === 'GET') {
+    const snap = { ...get() }                // 请求发出时的状态；getHolds 让某次读取晚点返回
+    const h = mode.getHolds.shift()
+    if (h) await h
+    return json(snap)
+  }
   if (rest === '' && method === 'PUT') {
     if (mode.blockSave) {
       return err(422, { code: 'preference.save_blocked',
@@ -228,6 +233,18 @@ const last = () => calls[calls.length - 1]
   await act(async () => { win.dispatchEvent(new win.Event('focus') as unknown as Event) })
   await settle()
   must(byId('pref-progress')!.textContent === '已生成 39/100' && area('pref-script').value === '改了一半', '进度更新、输入保留')
+  // 两次刷新：先发出的那次后返回，状态不回退
+  let releaseOld: () => void = () => {}
+  mode.getHolds.push(new Promise<void>((r) => { releaseOld = r }), null)
+  novel = base({ gen_count: 40, next_at: 100, video: '' })
+  await act(async () => { win.dispatchEvent(new win.Event('focus') as unknown as Event) })      // 旧：悬着，带 40
+  novel = base({ gen_count: 41, next_at: 100, video: '' })
+  await act(async () => { win.dispatchEvent(new win.Event('focus') as unknown as Event) })      // 新：立刻返回 41
+  await settle()
+  must(byId('pref-progress')!.textContent === '已生成 41/100', '新响应先到')
+  releaseOld()
+  await settle()
+  must(byId('pref-progress')!.textContent === '已生成 41/100', `旧响应晚到不回退，实为 ${byId('pref-progress')!.textContent}`)
   console.log('6c. 焦点刷新 ✓')
 }
 
