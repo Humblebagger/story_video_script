@@ -122,7 +122,7 @@
 ## 4. 后台
 
 - 接口（仅管理员；`test_vendor_guard.py` 中进 `EXEMPT` 并写理由「管理接口」）：
-  - `GET /admin/safety/blocks?status=&days=&ref=`：拦截列表（时间、用户名、作品、章节或片段、阶段、类别、理由、摘录、次数、状态），支持按编号查。查看记审计 `view_safety_blocks`。
+  - `GET /admin/safety/blocks?status=&days=&ref=&offset=&limit=&page_turn=`：拦截列表，分页（每页 50 条，`offset`/`limit`，返回 `total`；`days` 是时间筛选，前端给 7、30、90 天或全部）。查看审计只在打开页面或切换筛选时写，前端翻页带 `page_turn=true` 时不写。拦截列表（时间、用户名、作品、章节或片段、阶段、类别、理由、摘录、次数、状态），支持按编号查。查看记审计 `view_safety_blocks`。
   - `POST /admin/safety/blocks/{id}/release`：放行 → 状态 released，结论缓存该 hash 改为 pass 且 `released: true`；审计 `release_safety_block`。category=unspecified 且来自模型拒答的记录不可放行（409）。放行 stage=convert 的记录时另记一条章节级放行 `(用户, 作品, 章节, 放行时间)`（持久化）：出片线程判定该章版本的分镜提示词时，若版本在放行之后没有被编辑过（`edited_at` 为空或早于放行时间），且提示词没有命中词表（命中词表的提示词不能直接通过，要经 §2.1 的分类器裁决；分类器判拦或尚无结论都算），直接按通过处理，仅限这一章、不写全站共享的结论缓存（别的用户或作品提交同文本仍照常检查）；词表命中、放行后编辑过的版本、自由节点（正文是手写的）照常检查。
   - `POST /admin/safety/blocks/{id}/revoke`（撤回放行）：删掉放行写进结论缓存的通过结论；转换阶段的放行同时撤销章节级放行（该章还有别的已放行转换记录时，退回到它们里最晚的放行时间）；记录回到「未放行」；审计 `revoke_safety_release`（与放行同格式：先 requested、成功后追加 blocked，写不进去就不撤回）。此后同一文本再次提交时重新检查，在途任务不追溯。记录不存在 404，未放行 409（`admin.safety.not_released`）。
   - 放行对全站所有用户的同一段文本生效，撤回前一直有效；转换阶段的放行还适用于该章未改动版本的出片。后台放行确认框里重申这一点，已放行的记录旁有「撤回放行」按钮（二次确认）。

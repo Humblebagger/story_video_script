@@ -237,6 +237,28 @@ def main() -> int:
         assert next(x for x in rows if x["id"] == old)["excerpt"] == "", "读取列表时到期清理"
         print("11. 读取列表时触发到期清理 ✓")
 
+        # 12. 分页（L8）：每页 50 条、offset/limit、返回总数；翻页（page_turn）不写查看审计，打开页面或切换筛选才写
+        for i in range(120):
+            store.record_block(f"分页文本{i:03d}", category="drugs", reason="r", ctx=c10)
+        n_audit = len(audit.read(10000))
+        p1 = c.get("/admin/safety/blocks", headers=H).json()
+        total = p1["total"]
+        assert total >= 120 and len(p1["blocks"]) == 50 and p1["offset"] == 0 and p1["limit"] == 50, (total, len(p1["blocks"]))
+        assert len(audit.read(10000)) == n_audit + 1 and audit.read(1)[0]["after"]["n"] == total
+        p2 = c.get("/admin/safety/blocks?offset=50&page_turn=true", headers=H).json()
+        p3 = c.get("/admin/safety/blocks?offset=100&page_turn=true", headers=H).json()
+        assert len(p2["blocks"]) == 50 and len(p3["blocks"]) == total - 100 and p3["total"] == total
+        ids = [b["id"] for b in p1["blocks"] + p2["blocks"] + p3["blocks"]]
+        assert len(ids) == len(set(ids)) == total, "分页不重不漏"
+        assert [b["last_at"] for b in p1["blocks"] + p2["blocks"] + p3["blocks"]] == sorted(
+            (b["last_at"] for b in p1["blocks"] + p2["blocks"] + p3["blocks"]), reverse=True), "排序跨页一致"
+        assert len(audit.read(10000)) == n_audit + 1, "翻页不写审计"
+        assert c.get("/admin/safety/blocks?limit=5&offset=5", headers=H).json()["blocks"][0]["id"] == p1["blocks"][5]["id"]
+        assert c.get("/admin/safety/blocks?limit=0", headers=H).status_code == 422
+        assert c.get("/admin/safety/blocks?offset=-1", headers=H).status_code == 422
+        assert c.get("/admin/safety/blocks?offset=100000", headers=H).json()["blocks"] == []
+        print("12. 分页 ✓")
+
     print("\nALL PASS")
     return 0
 

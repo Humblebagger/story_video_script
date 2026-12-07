@@ -2702,19 +2702,30 @@ def admin_safety_count(user: dict = Depends(admin_user)):
         raise _safety_storage_error(e)
 
 
+SAFETY_PAGE = 50     # 内容拦截列表每页条数
+
+
 @app.get("/admin/safety/blocks")
 def admin_safety_blocks(status: Optional[Literal["blocked", "released"]] = None,
                         days: Optional[int] = Query(None, ge=1, le=3650),
                         ref: Optional[str] = Query(None, max_length=32),
+                        offset: int = Query(0, ge=0),
+                        limit: int = Query(SAFETY_PAGE, ge=1, le=200),
+                        page_turn: bool = False,
                         user: dict = Depends(admin_user)):
-    """拦截列表（含摘录，属于用户内容）：每次查看都写审计。"""
+    """拦截列表（含摘录，属于用户内容），分页（offset/limit，返回总数）。
+    查看审计只在打开页面或切换筛选时写；前端翻页时带 page_turn=true，不再写。"""
     safety_store.cleanup_quietly()                      # 读取列表时也顺带做到期清理（每天最多一次）
     try:
-        rows = [_safety_row(r) for r in safety_store.list_blocks(status=status, days=days, ref=ref)]
+        found = safety_store.list_blocks(status=status, days=days, ref=ref)
+        total = len(found)
+        rows = [_safety_row(r) for r in found[offset:offset + limit]]
     except OSError as e:
         raise _safety_storage_error(e)
-    _safety_audit(user, "view_safety_blocks", None, None, {"status": status, "days": days, "ref": ref, "n": len(rows)})
-    return {"blocks": _with_username(rows, "last_user_id")}
+    if not page_turn:
+        _safety_audit(user, "view_safety_blocks", None, None,
+                      {"status": status, "days": days, "ref": ref, "n": total, "offset": offset, "limit": limit})
+    return {"blocks": _with_username(rows, "last_user_id"), "total": total, "offset": offset, "limit": limit}
 
 
 @app.post("/admin/safety/blocks/{block_id}/release")
