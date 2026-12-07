@@ -74,7 +74,7 @@ g.fetch = async (url: string, init?: { method?: string; body?: string }) => {
       ] : [usageRow(group === 'user' ? 'bob' : ago(0).slice(0, 10), { calls: 42, cost_usd: 18 })] })
   }
   if (path === '/admin/safety/count') return json({ blocked: 0 })
-  if (path.startsWith('/admin/safety/blocks')) return json({ blocks: [] })
+  if (path.startsWith('/admin/safety/blocks')) return json({ blocks: [], total: 0, offset: 0, limit: 50 })
   if (path === '/admin/errors') return json({ errors: [1, 2, 20].map((n) => ({
     ref: `REF0000${n}`, at: ago(n), user_id: 'u-bob', username: 'bob', code: 'common.internal', params: {}, where: 'GET /novels' })) })
   if (path === '/admin/audit') return json({ audit: [

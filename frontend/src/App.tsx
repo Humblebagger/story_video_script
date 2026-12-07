@@ -1193,7 +1193,7 @@ export default function App() {
       {adminLoc && !roleConfirmed ? adminLoading : adminLoc && adminShown ? (
         <Suspense fallback={adminLoading}>
           <AdminView me={user} page={adminLoc.page} jobState={adminLoc.state}
-                     usageGroup={adminLoc.group} usageDays={adminLoc.days}
+                     usageGroup={adminLoc.group} usageDays={adminLoc.days} safetyRef={adminLoc.ref}
                      onNav={(to, replace) => { go(to, { replace }) }} onBack={leaveAdmin} />
         </Suspense>
       ) : (

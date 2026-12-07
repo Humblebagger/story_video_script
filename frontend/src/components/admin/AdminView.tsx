@@ -31,6 +31,8 @@ export interface AdminViewProps {
   jobState: JobState | null
   usageGroup: UsageGroup
   usageDays: UsageDays
+  /** 内容拦截页：地址里带来的拦截编号（错误页的链接）；有就切到「全部」、滚到那一行并高亮 */
+  safetyRef?: string
   /** 后台内部跳转（上层改地址） */
   onNav: AdminNavFn
   /** 返回产品 */
@@ -100,7 +102,7 @@ export function AdminView(p: AdminViewProps) {
             <JobsTab state={p.jobState} onState={(state) => p.onNav(adminPath('jobs', { state }), true)} />
           )}
           {p.page === 'errors' && <ErrorsTab />}
-          {p.page === 'safety' && <SafetyTab />}
+          {p.page === 'safety' && <SafetyTab focusRef={p.safetyRef} onChanged={blocked.reload} />}
           {p.page === 'audit' && <AuditTab />}
         </main>
       </div>

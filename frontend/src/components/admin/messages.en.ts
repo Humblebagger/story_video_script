@@ -113,8 +113,17 @@ export const enAdmin: AdminMessages = {
   },
   safety: {
     refresh: 'Refresh', lookup: 'Look up', placeholder: 'Reference reported by the user',
-    hint: 'Excerpts are kept for 90 days. After a release the user has to start the conversion or render again; the same text will pass for every user. Releasing a conversion-stage record also covers rendering the unedited versions of that chapter.',
+    hint: 'Excerpts are kept for 90 days. The same text submitted by several users is merged into one record, which shows the latest novel and chapter.',
     filter: { label: 'Filter by status', blocked: 'Not released', released: 'Released', all: 'All' },
+    days: { label: 'Filter by time', d7: 'Last 7 days', d30: 'Last 30 days', d90: 'Last 90 days', all: 'All time' },
+    page: { prev: 'Previous', next: 'Next', total: '{n} in total', range: '{from}–{to}', label: 'Pagination' },
+    users: '{n} users in total', usersMore: '{n}+ users in total',
+    releaseNote: 'A release applies to the same text for every user on the site and stays in force until revoked. After a release the user has to start the conversion or render again.',
+    releaseNoteConvert: 'Releasing a conversion-stage record also covers rendering the unedited versions of that chapter.',
+    releaseNoteTts: 'After releasing a voice-over record, the user has to compose the voice-over again.',
+    revoke: 'Revoke release', revokeConfirm: 'Confirm revoke',
+    revokeNote: 'After revoking, the same text is checked again when it is next submitted; tasks already running are not affected. The release applied to every user, and so does the revoke.',
+    viaBlocklist: 'Matched the blocklist: {reason}',
     empty: 'No blocked content', emptyHint: 'Conversions, renders and voice-overs stopped by the content policy are logged here.',
     cols: { time: 'Time', user: 'User', where: 'Novel / chapter', stage: 'Stage', category: 'Category', reason: 'Reason',
             excerpt: 'Excerpt', hits: 'Hits', ref: 'Reference', action: 'Action' },
@@ -126,6 +135,6 @@ export const enAdmin: AdminMessages = {
   action: {
     disable: 'Disable', enable: 'Enable', set_cap: 'Set monthly cap', reset_password: 'Reset password',
     grant_admin: 'Make admin', revoke_admin: 'Remove admin', update_pricing: 'Edit price table', view_error_ref: 'View error details', view_job_debug: 'Viewed debug log',
-    view_safety_blocks: 'Viewed blocked content', release_safety_block: 'Released blocked content',
+    view_safety_blocks: 'Viewed blocked content', release_safety_block: 'Released blocked content', revoke_safety_release: 'Revoked a release',
   },
 }

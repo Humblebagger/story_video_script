@@ -27,7 +27,9 @@ export type UsageDays = (typeof USAGE_DAYS)[number]
 export type Loc =
   | { kind: 'home' }
   /** state 只在任务页有意义，group / days 只在用量页有意义；其它页取缺省值 */
-  | { kind: 'admin'; page: AdminPage; state: JobState | null; group: UsageGroup; days: UsageDays }
+  | { kind: 'admin'; page: AdminPage; state: JobState | null; group: UsageGroup; days: UsageDays
+      /** 内容拦截页：从错误页链接带来的拦截编号（有才有这个键）：页面切到「全部」、滚到那一行并高亮 */
+      ref?: string }
   /** section 为 null：地址里没有分区段，小说加载完再 replace 到默认分区 */
   | { kind: 'novel'; nid: string; section: Section | null }
   /** step 为 null：步骤是章节工作流的组件内状态（§4.2） */
@@ -80,13 +82,14 @@ export function chapterPath(nid: string, cid: string, o: {
 
 /** 后台地址：缺省值（概览页、全部任务、按用户、30 天）不写进地址 */
 export function adminPath(page: AdminPage = 'overview', o: {
-  state?: JobState | null; group?: UsageGroup | null; days?: UsageDays | null
+  state?: JobState | null; group?: UsageGroup | null; days?: UsageDays | null; ref?: string | null
 } = {}): string {
   const p = page === 'overview' ? '/admin' : `/admin/${page}`
   const q = new URLSearchParams()
   if (page === 'jobs' && o.state) q.set('state', o.state)
   if (page === 'usage' && o.group && o.group !== 'user') q.set('group', o.group)
   if (page === 'usage' && o.days && o.days !== 30) q.set('days', String(o.days))
+  if (page === 'safety' && o.ref) q.set('ref', o.ref)
   const s = q.toString()
   return s ? `${p}?${s}` : p
 }
@@ -116,9 +119,11 @@ export function parseLocation(pathname: string, search = ''): { loc: Loc; fix: s
     const group: UsageGroup = page === 'usage' && isIn(USAGE_GROUPS, q.get('group')) ? (q.get('group') as UsageGroup) : 'user'
     const n = Number(q.get('days'))
     const days: UsageDays = page === 'usage' && (USAGE_DAYS as readonly number[]).includes(n) ? (n as UsageDays) : 30
-    const canon = adminPath(page, { state, group, days })
+    const rawRef = q.get('ref') ?? ''
+    const ref = page === 'safety' && /^[0-9A-Za-z]{1,16}$/.test(rawRef) ? rawRef.toUpperCase() : undefined
+    const canon = adminPath(page, { state, group, days, ref })
     const here = pathname + (search && search !== '?' ? search : '')
-    return { loc: { kind: 'admin', page, state, group, days }, fix: canon === here ? null : canon }
+    return { loc: { kind: 'admin', page, state, group, days, ...(ref ? { ref } : {}) }, fix: canon === here ? null : canon }
   }
   if (parts[0] !== 'novels' || parts.length < 2) return notFound
   const nid = parts[1]

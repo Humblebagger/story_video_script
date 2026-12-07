@@ -59,7 +59,7 @@ export function ErrorsTab() {
       if (!notFound(e)) { setMiss(errValue(e)); return }       // 查询本身失败：照实显示，不转查
       // 错误记录里没有：用户报来的可能是内容拦截的编号，再查一次拦截记录
       let found
-      try { found = await adminSafetyBlocks({ ref: q }) } catch (e2) { setMiss(errValue(e2)); return }   // 转查失败显示这次失败
+      try { found = (await adminSafetyBlocks({ ref: q })).blocks } catch (e2) { setMiss(errValue(e2)); return }   // 转查失败显示这次失败
       if (found.length) setBlockHit(found[0].id)
       else setMiss(errValue(e))
     }
@@ -100,7 +100,7 @@ export function ErrorsTab() {
       {blockHit && (
         <p className="text-sm" data-testid="errors-safety-hit">
           {t('admin.errors.safetyHit', { id: blockHit })}{' '}
-          <AdminLink to={adminPath('safety')}>{t('admin.errors.safetyGo')}</AdminLink>
+          <AdminLink to={adminPath('safety', { ref: blockHit })}>{t('admin.errors.safetyGo')}</AdminLink>
         </p>
       )}
       {hit && <table className="adm__table adm__table--cards">{head}<tbody>{row(hit)}</tbody></table>}

@@ -710,7 +710,14 @@ export interface SafetyBlockRow {
   released_by: string | null; released_at: string | null
   /** false：模型服务拒绝的记录，放行无效 */
   releasable: boolean
+  /** 同一文本合并成一条：触发过的用户数（上限 20，users_capped 为真表示不止 20）与最近一次触发的用户、作品、章节
+   *  （作品与章节名、用户名按最近一次给；user_id / novel_id / chapter_id 是记录的归属） */
+  user_count: number; users_capped: boolean
+  last_user_id: string | null; last_novel_id: string | null; last_chapter_id: string | null
 }
+
+/** 拦截列表的一页（offset/limit 分页，total 是筛选后的总数） */
+export interface SafetyBlockPage { blocks: SafetyBlockRow[]; total: number; offset: number; limit: number }
 
 export interface AuditEntry {
   at: string

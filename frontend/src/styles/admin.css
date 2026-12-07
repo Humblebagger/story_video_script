@@ -50,6 +50,8 @@
 .adm__table--sm { font-size: 12px; }
 .adm__row { cursor: pointer; transition: background-color 150ms ease-out; }
 .adm__row { transition: background-color 150ms ease-out; }
+.adm__row.is-hit, .adm__row.is-hit:nth-child(even) { background: color-mix(in oklab, var(--primary) 14%, transparent); box-shadow: inset 3px 0 0 var(--primary); }
+.adm__confirm { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 24rem; }
 .adm__row:nth-child(even) { background: color-mix(in oklab, var(--ambient-blue) 8%, transparent); }
 .adm__row:hover, .adm__row.is-open { background: color-mix(in oklab, var(--content-blue) 7%, var(--ui-muted)); }
 .adm__row.is-open > td:first-child { box-shadow: inset 2px 0 0 var(--primary); }

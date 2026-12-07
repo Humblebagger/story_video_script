@@ -112,8 +112,17 @@ export const zhAdmin = {
   },
   safety: {
     refresh: '刷新', lookup: '查找', placeholder: '输入用户报来的编号',
-    hint: '摘录保留 90 天。放行后需用户重新发起转换或出片；同样的文本对所有用户都会通过。转换阶段的放行同时适用于该章未改动版本的出片。',
+    hint: '摘录保留 90 天。同一段文本被多位用户提交时合并成一条记录，显示最近一次的作品与章节。',
     filter: { label: '按状态筛选', blocked: '未放行', released: '已放行', all: '全部' },
+    days: { label: '按时间筛选', d7: '近 7 天', d30: '近 30 天', d90: '近 90 天', all: '全部时间' },
+    page: { prev: '上一页', next: '下一页', total: '共 {n} 条', range: '第 {from}–{to} 条', label: '分页' },
+    users: '共 {n} 位用户', usersMore: '共 {n}+ 位用户',
+    releaseNote: '放行对全站所有用户的同一段文本生效，撤回前一直有效。放行后需用户重新发起转换或出片。',
+    releaseNoteConvert: '转换阶段的放行还适用于该章未改动版本的出片。',
+    releaseNoteTts: '配音阶段的放行，要用户重新合成配音。',
+    revoke: '撤回放行', revokeConfirm: '确认撤回',
+    revokeNote: '撤回后，同一段文本再次提交时会重新检查；已经在跑的任务不受影响。放行原本对全站所有用户生效，撤回后也对所有用户生效。',
+    viaBlocklist: '命中词表：{reason}',
     empty: '没有拦截记录', emptyHint: '被内容限制拦下的转换、出片与配音会记在这里。',
     cols: { time: '时间', user: '用户', where: '作品 / 章节', stage: '阶段', category: '类别', reason: '理由',
             excerpt: '摘录', hits: '次数', ref: '编号', action: '操作' },
@@ -125,6 +134,6 @@ export const zhAdmin = {
   action: {
     disable: '停用', enable: '启用', set_cap: '设月上限', reset_password: '重置密码',
     grant_admin: '设为管理员', revoke_admin: '取消管理员', update_pricing: '修改价格表', view_error_ref: '查看错误详情', view_job_debug: '查看调试日志',
-    view_safety_blocks: '查看拦截记录', release_safety_block: '放行拦截内容',
+    view_safety_blocks: '查看拦截记录', release_safety_block: '放行拦截内容', revoke_safety_release: '撤回放行',
   },
 }

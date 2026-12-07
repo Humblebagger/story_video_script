@@ -55,7 +55,7 @@ g.fetch = async (url: string, init?: { method?: string; body?: string }) => {
   if (path === '/admin/overview' && failOverview) return err(500, {
     code: 'common.internal', params: {}, message: '服务器出了点问题，请稍后再试（参考编号 K7Q2M9XD）', ref: 'K7Q2M9XD' })
   if (path === '/admin/safety/count') return json({ blocked: 0 })
-  if (path.startsWith('/admin/safety/blocks')) return json({ blocks: [] })
+  if (path.startsWith('/admin/safety/blocks')) return json({ blocks: [], total: 0, offset: 0, limit: 50 })
   if (path === '/admin/errors') return json({ errors: [REF] })
   const em = path.match(/^\/admin\/errors\/(.+)$/)
   if (em) {
