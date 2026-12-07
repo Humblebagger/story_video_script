@@ -2749,6 +2749,37 @@ def admin_safety_release(block_id: str, user: dict = Depends(admin_user)):
     return _with_username([_safety_row(row)], "last_user_id")[0]
 
 
+@app.post("/admin/safety/blocks/{block_id}/revoke")
+def admin_safety_revoke(block_id: str, user: dict = Depends(admin_user)):
+    """撤回放行：同一文本此后重新检查（在途任务不追溯）；转换阶段的放行连带撤销章节级放行。
+    记录不存在 404；没放行过 409（admin.safety.not_released）。审计与放行同格式：先写 revoke_safety_release（requested），
+    写不进去就不撤回（503）；撤回失败 503，审计保持 requested；成功后追加一条结果 blocked。"""
+    try:
+        row = safety_store.find_block(block_id)
+    except OSError as e:
+        raise _safety_storage_error(e)
+    if row is None:
+        raise HTTPException(404, detail=msg("admin.safety.not_found", ref=error_refs.normalize(block_id)))
+    if row["status"] != "released":
+        raise HTTPException(409, detail=msg("admin.safety.not_released"))
+    owner = auth.get_user_raw(row["user_id"]) if row.get("user_id") else None
+    facts = {"id": row["id"], "category": row["category"]}
+    _safety_audit(user, "revoke_safety_release", owner, {"status": row["status"]}, {"status": "requested", **facts})
+    try:
+        row = safety_store.unrelease(row["id"])
+    except safety_store.NotFound as e:
+        raise HTTPException(404, detail=to_detail(e))
+    except safety_store.StoreError as e:
+        raise HTTPException(409, detail=to_detail(e))
+    except OSError as e:
+        raise _safety_storage_error(e)
+    try:
+        audit.write(user, "revoke_safety_release", owner, {"status": "requested"}, {"status": "blocked", **facts})
+    except OSError as e:
+        log.warning("撤回结果审计写入失败 id=%s %s", row["id"], type(e).__name__)  # i18n: internal
+    return _with_username([_safety_row(row)], "last_user_id")[0]
+
+
 @app.get("/admin/pricing")
 def admin_pricing(user: dict = Depends(admin_user)):
     return pricing.load()

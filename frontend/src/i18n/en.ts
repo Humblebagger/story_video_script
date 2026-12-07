@@ -1907,7 +1907,7 @@ export const en: BaseMessages = {
       },
       error_ref: { not_found: 'No error with reference {ref}' },
       job: { not_found: 'No debug log for this conversion: {id}' },
-      safety: { not_found: 'No such blocked record: {ref}', not_releasable: 'The model service refused this text; releasing it has no effect', storage_failed: 'Blocked records are temporarily unavailable; please try again later', audit_failed: 'Could not write the audit record, so the action was not performed. Please try again later' },
+      safety: { not_found: 'No such blocked record: {ref}', not_releasable: 'The model service refused this text; releasing it has no effect', not_released: 'This record has not been released, so there is nothing to revoke', storage_failed: 'Blocked records are temporarily unavailable; please try again later', audit_failed: 'Could not write the audit record, so the action was not performed. Please try again later' },
     },
     assistant: {
       busy: 'Still answering the previous message', busy_clear: 'The assistant is answering; wait for it to finish before clearing',

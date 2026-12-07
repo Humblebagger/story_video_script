@@ -356,6 +356,38 @@ def release(block_id, admin_name: str) -> dict:
     return result
 
 
+def unrelease(block_id) -> dict:
+    """撤回放行（L3）：删掉放行写进结论缓存的通过结论，转换阶段的放行同时撤销章节级放行（该章若还有别的已放行转换记录，
+    章节放行时间退回到它们里最晚的那个），记录回到未放行。此后同一文本再次提交时重新检查；在途任务不追溯。
+    不存在抛 NotFound（404），没放行过抛 StoreError（409）。"""
+    want = error_refs.normalize(block_id)
+    with _txn():
+        rows = _blocks_data()
+        row = next((r for r in rows if r["id"] == want), None)
+        if row is None:
+            raise NotFound.of("admin.safety.not_found", ref=want)
+        if row["status"] != "released":
+            raise StoreError.of("admin.safety.not_released")
+        data = _verdicts_data()
+        cur = data.get(row["hash"]) or {}
+        if cur.get("verdict") == "pass" and cur.get("released"):
+            del data[row["hash"]]
+            _save_verdicts()                     # 先撤结论缓存（放行失效），再改记录：中途失败时重试能补完
+        row.update(status="blocked", released_by=None, released_at=None)
+        key = (row.get("user_id"), row.get("novel_id"), row.get("chapter_id"))
+        if row.get("stage") == "convert" and all(key):
+            rest = [r["released_at"] for r in rows if r["status"] == "released" and r.get("stage") == "convert"
+                    and (r.get("user_id"), r.get("novel_id"), r.get("chapter_id")) == key and r.get("released_at")]
+            if rest:
+                _creleases[key] = max(rest)
+            else:
+                _creleases.pop(key, None)
+        _save_blocks()
+        result = _view(row)
+    _cleanup_quietly()
+    return result
+
+
 def cleanup(now: Optional[datetime] = None) -> int:
     """早于 90 天的记录清空摘录与理由（记录本身留着供统计）。返回清了几条。"""
     global _last_cleanup
