@@ -33,15 +33,10 @@ export function SafetyTab({ focusRef, onChanged }: { focusRef?: string; onChange
   const [hit, setHit] = useState<string | undefined>(focusRef)          // 高亮哪一条（改了筛选才取消）
   const [arming, setArming] = useState<{ id: string; kind: 'release' | 'revoke' } | null>(null)
   const [fail, setFail] = useState<MsgLike>(null)
-  const turn = useRef(false)                                            // 这一次取数是翻页：不写查看审计
   const body = useRef<HTMLTableSectionElement | null>(null)
-  const { data, error, reload } = useLoad(() => {
-    const pageTurn = turn.current
-    turn.current = false
-    return adminSafetyBlocks({
-      ...(ref ? { ref } : status === 'all' ? {} : { status }),
-      ...(days ? { days } : {}), offset, ...(focus ? { focus } : {}), pageTurn })
-  }, [status, days, ref, offset, focus])
+  const { data, error, reload } = useLoad(() => adminSafetyBlocks({
+    ...(ref ? { ref } : status === 'all' ? {} : { status }),
+    ...(days ? { days } : {}), offset, ...(focus ? { focus } : {}) }), [status, days, ref, offset, focus])
   useEffect(() => {                         // 已打开本页时又带着新编号进来（同页跳转）
     if (!focusRef) return
     setStatus('all'); setDays(0); setRef(''); setQ(''); setOffset(0); setFocus(focusRef); setHit(focusRef)
@@ -125,8 +120,8 @@ export function SafetyTab({ focusRef, onChanged }: { focusRef?: string; onChange
   const total = data?.total ?? 0
   const turnTo = (next: number) => {
     next = Math.max(0, next)
-    if (next === offset && !focus) return        // 没有变化就不会取数，别把「翻页」标记留给下一次取数
-    turn.current = true; setFocus(undefined); setOffset(next)
+    if (next === offset && !focus) return
+    setFocus(undefined); setOffset(next)
   }
   let table
   if (error) table = <ErrorBar error={error} onRetry={reload} />

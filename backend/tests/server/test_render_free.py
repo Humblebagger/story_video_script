@@ -29,6 +29,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from render import providers  # noqa: E402
 from render.providers.fake import FAKE_MP4, FakeVideo  # noqa: E402
 from server import app as app_mod  # noqa: E402
+from safety import store as safety_store  # noqa: E402
 from server import auth, novels  # noqa: E402
 
 FAKE = FakeVideo()
@@ -139,16 +140,24 @@ def main() -> int:
     print("4. 挂靠与采用 ✓")
 
     # 5. 删除：被当尾帧来源 409；有节点在跑时删版本 409；删除后编号不复用
+    sctx = {"stage": "video", "user_id": uid, "novel_id": nid, "chapter_id": cid, "version_id": "v1"}
+    sb1 = safety_store.record_block("自由节点一的违规", category="drugs", reason="方法", ctx=dict(sctx, clip_id="F01"))
+    sb3 = safety_store.record_block("自由节点三的违规", category="drugs", reason="方法", ctx=dict(sctx, clip_id="F03"))
     assert c.patch(R + "/free/F03", headers=H, json={"first_frame": "tail:F01"}).status_code == 200
     assert c.delete(R + "/free/F01", headers=H).status_code == 409
+    assert safety_store.find_block(sb1)["excerpt"] == "自由节点一的违规", "被当尾帧来源 409：摘录保留"
     c.patch(R + "/free/F03", headers=H, json={"first_frame": None, "prompt": "接着拍"})
     est = pick(c.get(R + "/session", headers=H).json(), "F03")["estimate_cny"]
     assert c.post(R + "/free/F03/run", headers=H, json={"expected_cny": est}).status_code == 200
     r = c.delete(V, headers=H)
     assert r.status_code == 409 and r.json()["detail"]["code"] == "chapter.version.busy", r.text
+    assert safety_store.find_block(sb1)["excerpt"] == "自由节点一的违规", "出片中删版本 409：摘录保留"
+    assert c.delete(R + "/free/F03", headers=H).status_code == 409, "在跑的节点删不掉"
+    assert safety_store.find_block(sb3)["excerpt"] == "自由节点三的违规", "在跑 409：摘录保留"
     drain()
     r = c.delete(R + "/free/F03", headers=H)
     assert r.status_code == 200 and all(n["id"] != "F03" for n in r.json()["free"])
+    assert safety_store.find_block(sb3)["excerpt"] == "" and safety_store.find_block(sb1)["excerpt"] == "自由节点一的违规"
     r = c.post(R + "/free", headers=H, json={})
     assert r.json()["free"][-1]["id"] == "F04"
     print("5. 删除 ✓")

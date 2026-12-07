@@ -68,13 +68,11 @@ export function adminSavePricing(table: unknown) {
   })
 }
 
-/** 拦截列表（含摘录；每次查看写审计） */
+/** 拦截列表（含摘录；查看审计由服务端去重：同筛选 10 分钟内一条） */
 export async function adminSafetyBlocks(q: {
   status?: 'blocked' | 'released'; ref?: string; days?: number; offset?: number; limit?: number
   /** 落在包含这条记录的那一页（错误页链接带编号跳进来） */
   focus?: string
-  /** 翻页：不写查看审计（打开页面、切换筛选才写） */
-  pageTurn?: boolean
 } = {}): Promise<SafetyBlockPage> {
   const p = new URLSearchParams()
   if (q.status) p.set('status', q.status)
@@ -83,7 +81,6 @@ export async function adminSafetyBlocks(q: {
   if (q.offset) p.set('offset', String(q.offset))
   if (q.limit) p.set('limit', String(q.limit))
   if (q.focus) p.set('focus', q.focus.trim())
-  if (q.pageTurn) p.set('page_turn', 'true')
   const s = p.toString()
   return await req<SafetyBlockPage>(`/admin/safety/blocks${s ? `?${s}` : ''}`)
 }

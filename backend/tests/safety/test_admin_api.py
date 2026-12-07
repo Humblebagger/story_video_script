@@ -163,6 +163,7 @@ def main() -> int:
         rows8 = audit.read(10000)
         assert [x["after"]["status"] for x in rows8[:2]] == ["released", "requested"], rows8[:2]
         # 查看列表的审计写失败也是带代码的错误
+        app_mod._safety_view_seen.clear()
         app_mod.audit.write = audit_boom
         try:
             r = c.get("/admin/safety/blocks", headers=H)
@@ -200,7 +201,8 @@ def main() -> int:
         bold = store.record_block("没有版本标识的旧记录", category="drugs", reason="方法", ctx=dict(c10, version_id=None))
         real_free_delete, real_render_dir = app_mod.render_free.delete, app_mod.novels.render_dir
         deleted = []
-        app_mod.render_free.delete = lambda root, fid: deleted.append(fid) or {"clips": [], "free": []}
+        app_mod.render_free.delete = lambda root, fid, before_delete=None: (
+            before_delete and before_delete(), deleted.append(fid), {"clips": [], "free": []})[-1]
         app_mod.novels.render_dir = lambda *_a: Path(_TMP.name)
         app_mod._film_view = lambda s, lenient=False: s
         store._write = boom
@@ -221,6 +223,29 @@ def main() -> int:
         assert store.find_block(ba)["excerpt"] == "" and store.find_block(bs)["excerpt"] == ""
         assert store.find_block(bb)["excerpt"] == "版本乙的违规" and store.find_block(bold)["excerpt"] == "没有版本标识的旧记录"
         assert c.delete(f"/novels/{nid10}/chapters/{cid10}/versions/nope", headers=B).status_code == 404
+        # 409（采用中、出片中）：摘录保留；校验通过才清
+        novels.create_version(bob["id"], nid10, cid10, "vc", {}, "原文")
+        bc = store.record_block("版本丙的违规", category="drugs", reason="方法", ctx=dict(c10, version_id="vc"))
+        ch10 = novels._load_chapter(bob["id"], nid10, cid10)
+        ch10["adopted_version"] = "vc"
+        novels._save_chapter(bob["id"], nid10, ch10)
+        r = c.delete(f"/novels/{nid10}/chapters/{cid10}/versions/vc", headers=B)
+        assert r.status_code == 422 and store.find_block(bc)["excerpt"] == "版本丙的违规", (r.status_code, r.text)
+        novels.create_version(bob["id"], nid10, cid10, "vd", {}, "原文")
+        bd = store.record_block("版本丁的违规", category="drugs", reason="方法", ctx=dict(c10, version_id="vd"))
+        rdir = novels._chapter_dir(bob["id"], nid10, cid10) / "render" / "vd"
+        rdir.mkdir(parents=True, exist_ok=True)
+        (rdir / "session.json").write_text("{}", encoding="utf-8")
+        from render import session as rs
+        real_load, real_fly = rs.load, rs.any_in_flight
+        rs.load, rs.any_in_flight = (lambda d: {"x": 1}), (lambda s_: True)
+        try:
+            r = c.delete(f"/novels/{nid10}/chapters/{cid10}/versions/vd", headers=B)
+        finally:
+            rs.load, rs.any_in_flight = real_load, real_fly
+        assert r.status_code == 409 and store.find_block(bd)["excerpt"] == "版本丁的违规", "出片中 409：摘录保留"
+        ch10["adopted_version"] = None
+        novels._save_chapter(bob["id"], nid10, ch10)
         print("10. 删版本、删自由节点清摘录 ✓")
 
         # 11. 90 天清理（L5）：管理员读取列表时也触发（每天最多一次）
@@ -237,16 +262,17 @@ def main() -> int:
         assert next(x for x in rows if x["id"] == old)["excerpt"] == "", "读取列表时到期清理"
         print("11. 读取列表时触发到期清理 ✓")
 
-        # 12. 分页（L8）：每页 50 条、offset/limit、返回总数；翻页（page_turn）不写查看审计，打开页面或切换筛选才写
+        # 12. 分页（L8）：每页 50 条、offset/limit、返回总数；同管理员同筛选 10 分钟内只写一条查看审计（翻页不重复写）
         for i in range(120):
             store.record_block(f"分页文本{i:03d}", category="drugs", reason="r", ctx=c10)
         n_audit = len(audit.read(10000))
+        app_mod._safety_view_seen.clear()
         p1 = c.get("/admin/safety/blocks", headers=H).json()
         total = p1["total"]
         assert total >= 120 and len(p1["blocks"]) == 50 and p1["offset"] == 0 and p1["limit"] == 50, (total, len(p1["blocks"]))
         assert len(audit.read(10000)) == n_audit + 1 and audit.read(1)[0]["after"]["n"] == total
-        p2 = c.get("/admin/safety/blocks?offset=50&page_turn=true", headers=H).json()
-        p3 = c.get("/admin/safety/blocks?offset=100&page_turn=true", headers=H).json()
+        p2 = c.get("/admin/safety/blocks?offset=50", headers=H).json()
+        p3 = c.get("/admin/safety/blocks?offset=100", headers=H).json()
         assert len(p2["blocks"]) == 50 and len(p3["blocks"]) == total - 100 and p3["total"] == total
         ids = [b["id"] for b in p1["blocks"] + p2["blocks"] + p3["blocks"]]
         assert len(ids) == len(set(ids)) == total, "分页不重不漏"
@@ -263,6 +289,51 @@ def main() -> int:
         assert f["offset"] == 100 and tail in [b["id"] for b in f["blocks"]], f["offset"]
         assert c.get("/admin/safety/blocks?focus=ZZZZZZZZ", headers=H).json()["offset"] == 0
         print("12. 分页 ✓")
+
+        # 13. 查看审计服务端去重：page_turn 参数被忽略；同管理员同筛选 10 分钟内一条；换筛选再写；超时再写（可注入时钟）
+        real_clock = app_mod._safety_view_clock
+        now = [1000.0]
+        app_mod._safety_view_clock = lambda: now[0]
+        app_mod._safety_view_seen.clear()
+        try:
+            def views():
+                return len([a for a in audit.read(100000) if a["action"] == "view_safety_blocks"])
+            v0 = views()
+            c.get("/admin/safety/blocks?page_turn=true", headers=H)
+            assert views() == v0 + 1, "page_turn 被忽略，照常审计"
+            c.get("/admin/safety/blocks?offset=50&page_turn=true", headers=H)
+            c.get("/admin/safety/blocks?offset=100", headers=H)
+            c.get("/admin/safety/blocks?offset=0&limit=10", headers=H)
+            assert views() == v0 + 1, "同筛选翻页只写一条"
+            c.get("/admin/safety/blocks?status=blocked", headers=H)
+            assert views() == v0 + 2, "换筛选再写一条"
+            c.get("/admin/safety/blocks?status=blocked&offset=50", headers=H)
+            c.get("/admin/safety/blocks?days=7", headers=H)
+            assert views() == v0 + 3
+            now[0] += 599
+            c.get("/admin/safety/blocks", headers=H)
+            assert views() == v0 + 3, "10 分钟内不再写"
+            now[0] += 2
+            c.get("/admin/safety/blocks", headers=H)
+            assert views() == v0 + 4, "超时再写一条"
+            # 另一个管理员各自计
+            root2 = auth.register("root2", "secret1")
+            auth.update_user(root2["id"], role="admin")
+            H2 = {"Authorization": f"Bearer {auth.issue_token(root2['id'])}"}
+            c.get("/admin/safety/blocks", headers=H2)
+            assert views() == v0 + 5, "不同管理员各自去重"
+            # 审计写失败：不算已审计，下一次照写
+            now[0] += 700
+            app_mod.audit.write = audit_boom
+            try:
+                assert c.get("/admin/safety/blocks", headers=H).status_code == 503
+            finally:
+                app_mod.audit.write = real_audit
+            c.get("/admin/safety/blocks", headers=H)
+            assert views() == v0 + 6, "审计失败那次不占去重名额"
+        finally:
+            app_mod._safety_view_clock = real_clock
+        print("13. 查看审计去重 ✓")
 
     print("\nALL PASS")
     return 0

@@ -218,7 +218,7 @@ const wrap = (node: ReactNode) => (
   console.log('6. 带编号跳到对应行 ✓')
 }
 
-// 7. 分页（L8）：每页 50 条、上一页 / 下一页 / 总数；翻页不写审计（page_turn），切换筛选才写
+// 7. 分页（L8）：每页 50 条、上一页 / 下一页 / 总数；翻页只换 offset，不再带任何翻页标记（审计由服务端去重）
 {
   extraRows = bigRows
   await remount(wrap(<SafetyTab />))
@@ -228,24 +228,23 @@ const wrap = (node: ReactNode) => (
   must(container.querySelectorAll('tbody tr').length === 50 && (pbtn('上一页') as unknown as { disabled: boolean }).disabled, '每页 50 条，第一页上一页不可点')
   let before = calls.length
   await click(pbtn('下一页'))
-  must(calls.slice(before).join() === 'GET /admin/safety/blocks?status=blocked&offset=50&page_turn=true'
-       || calls.slice(before).some((c) => c.includes('offset=50') && c.includes('page_turn=true')), `翻页带 page_turn，实为 ${calls.slice(before)}`)
+  must(calls.slice(before).join() === 'GET /admin/safety/blocks?status=blocked&offset=50', `翻页只带 offset，实为 ${calls.slice(before)}`)
   must(pager().textContent!.includes('第 51–100 条'), '第二页')
   await click(pbtn('下一页'))
   must(pager().textContent!.includes('第 101–122 条') && (pbtn('下一页') as unknown as { disabled: boolean }).disabled, '最后一页')
   before = calls.length
   await click(pbtn('上一页'))
-  must(calls.slice(before).some((c) => c.includes('offset=50') && c.includes('page_turn=true')), '上一页同样不写审计')
-  // 切换时间筛选：回第一页、请求带 days、不带 page_turn（写审计）
+  must(calls.slice(before).join() === 'GET /admin/safety/blocks?status=blocked&offset=50', '上一页同样只带 offset')
+  // 切换时间筛选：回第一页、请求带 days
   const days = byId('safety-days')!
   before = calls.length
   await click([...days.querySelectorAll('button')].find((b) => b.getAttribute('data-value') === '7'))
   const sent = calls.slice(before)
-  must(sent.length === 1 && sent[0].includes('days=7') && !sent[0].includes('page_turn') && !sent[0].includes('offset'), `切换时间筛选，实为 ${sent}`)
+  must(sent.length === 1 && sent[0].includes('days=7') && !sent[0].includes('offset'), `切换时间筛选，实为 ${sent}`)
   must(pager().textContent!.includes('第 1–50 条'), '切换筛选回第一页')
   before = calls.length
   await click([...byId('safety-status')!.querySelectorAll('button')].find((b) => b.getAttribute('data-value') === 'all'))
-  must(!calls.slice(before).some((c) => c.includes('page_turn')), '切换状态筛选写审计')
+  must(!calls.slice(before).some((c) => c.includes('page_turn')), '任何请求都不带 page_turn')
   extraRows = []
   console.log('7. 分页与时间筛选 ✓')
 }

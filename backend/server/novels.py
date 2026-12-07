@@ -403,7 +403,9 @@ def update_version_result(user_id: str, nid: str, cid: str, vid: str, result: di
     return v
 
 
-def delete_version(user_id: str, nid: str, cid: str, vid: str) -> None:
+def delete_version(user_id: str, nid: str, cid: str, vid: str, before_delete=None) -> None:
+    """删版本。before_delete：全部校验（采用中、不存在、出片在跑）通过后、真正删除前调用（同一把锁内）；
+    它抛异常则不删（内容检查据此先清摘录，清不了就不删）。"""
     with _lock:
         chapter = _load_chapter(user_id, nid, cid)
         if chapter.get("adopted_version") == vid:
@@ -419,9 +421,13 @@ def delete_version(user_id: str, nid: str, cid: str, vid: str) -> None:
                 s = render_session.load(rdir)
                 if s and render_session.any_in_flight(s):
                     raise Busy.of("chapter.version.busy")
+                if before_delete:
+                    before_delete()
                 path.unlink()
                 shutil.rmtree(rdir, ignore_errors=True)
         else:
+            if before_delete:
+                before_delete()
             path.unlink()
             shutil.rmtree(rdir, ignore_errors=True)
         shutil.rmtree(_chapter_dir(user_id, nid, cid) / "keyframes" / vid, ignore_errors=True)

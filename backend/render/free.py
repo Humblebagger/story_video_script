@@ -165,8 +165,9 @@ def update(root, ctx: Ctx, fid: str, patch: dict) -> dict:
         return s
 
 
-def delete(root, fid: str) -> dict:
-    """删节点与只属于它的文件；已复制进剧本段（含 orphaned）的尝试共用的文件保留。"""
+def delete(root, fid: str, before_delete=None) -> dict:
+    """删节点与只属于它的文件；已复制进剧本段（含 orphaned）的尝试共用的文件保留。
+    before_delete：全部校验通过后、改记录前调用（持会话锁）；它抛异常则不删。"""
     with sess.mutate(root) as s:
         n = _free(s, fid)
         if n["state"] in sess.IN_FLIGHT:
@@ -176,6 +177,8 @@ def delete(root, fid: str) -> dict:
         users = [x["id"] for x in s.get("free") or [] if x.get("first_frame") == f"tail:{fid}"]
         if users:
             raise sess.Conflict.of("film.free.tail_in_use", id=users[0])
+        if before_delete:
+            before_delete()
         shared = {a.get(k) for c in list(s["clips"]) + list(s.get("orphaned") or [])
                   for a in c.get("attempts") or [] if a.get("free_id") == fid for k in ("file", "last_frame")}
         doomed = [a[k] for a in n["attempts"] for k in ("file", "last_frame") if a.get(k) and a[k] not in shared]

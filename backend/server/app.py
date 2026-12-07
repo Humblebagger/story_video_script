@@ -963,11 +963,9 @@ def versions_update(nid: str, cid: str, vid: str,
 
 @app.delete("/novels/{nid}/chapters/{cid}/versions/{vid}")
 def versions_delete(nid: str, cid: str, vid: str, user: dict = Depends(novel_user)):
-    chapter = _novel_call(novels.get_chapter, user["id"], nid, cid)
-    if chapter.get("adopted_version") != vid:               # 采用中的版本删不掉（409），不为它白清摘录
-        _novel_call(novels.get_version, user["id"], nid, cid, vid)      # 不存在先 404
-        _purge_safety_item(user["id"], nid, cid, vid)       # 先清再删：清理失败版本保持不删
-    _novel_call(novels.delete_version, user["id"], nid, cid, vid)
+    # 校验（404、采用中、出片在跑的 409）都过了才清摘录，清不了 503 不删；清理回调在删除函数的锁内执行
+    _novel_call(novels.delete_version, user["id"], nid, cid, vid,
+                before_delete=lambda: _purge_safety_item(user["id"], nid, cid, vid))
     return {"deleted": vid}
 
 
@@ -1547,8 +1545,9 @@ def render_free_patch(nid: str, cid: str, vid: str, fid: str, body: FreePatchBod
 def render_free_delete(nid: str, cid: str, vid: str, fid: str, user: dict = Depends(novel_user)):
     """删节点与只属于它的文件。在跑或被别的节点当尾帧来源时 409。"""
     root = _novel_call(novels.render_dir, user["id"], nid, cid, vid)
-    _purge_safety_item(user["id"], nid, cid, vid, fid)      # 先清再删：清理失败节点保持不删
-    s = _render_call(render_free.delete, root, fid)
+    # 校验（在跑、待核计费、被当尾帧）都过了才清摘录，清不了 503 不删；回调在会话锁内执行
+    s = _render_call(render_free.delete, root, fid,
+                     before_delete=lambda: _purge_safety_item(user["id"], nid, cid, vid, fid))
     return _film_view(s)
 
 
@@ -2703,6 +2702,28 @@ def admin_safety_count(user: dict = Depends(admin_user)):
 
 
 SAFETY_PAGE = 50     # 内容拦截列表每页条数
+SAFETY_VIEW_DEDUP_SEC = 600                         # 同管理员同筛选条件 10 分钟内只写一条查看审计
+_safety_view_clock = time.monotonic                  # 可注入的时钟（测试用）
+_safety_view_seen: dict = {}                         # (管理员, 筛选) -> 上次写审计的时刻；放内存，重启后多写一条可接受
+_safety_view_lock = threading.Lock()
+
+
+def _safety_view_due(admin_id: str, filters: tuple) -> bool:
+    """这次查看要不要写审计；要写则同时记下时刻。"""
+    now = _safety_view_clock()
+    key = (admin_id, filters)
+    with _safety_view_lock:
+        for k in [k for k, t in _safety_view_seen.items() if now - t >= SAFETY_VIEW_DEDUP_SEC]:
+            del _safety_view_seen[k]
+        if key in _safety_view_seen:
+            return False
+        _safety_view_seen[key] = now
+        return True
+
+
+def _safety_view_forget(admin_id: str, filters: tuple) -> None:
+    with _safety_view_lock:
+        _safety_view_seen.pop((admin_id, filters), None)
 
 
 @app.get("/admin/safety/blocks")
@@ -2712,11 +2733,10 @@ def admin_safety_blocks(status: Optional[Literal["blocked", "released"]] = None,
                         offset: int = Query(0, ge=0),
                         limit: int = Query(SAFETY_PAGE, ge=1, le=200),
                         focus: Optional[str] = Query(None, max_length=32),
-                        page_turn: bool = False,
                         user: dict = Depends(admin_user)):
     """拦截列表（含摘录，属于用户内容），分页（offset/limit，返回总数）。
     focus=编号：落在包含这条记录的那一页（错误页的链接带编号跳进来时用，offset 随之改成那一页的起点）。
-    查看审计只在打开页面或切换筛选时写；前端翻页时带 page_turn=true，不再写。"""
+    查看审计服务端去重：同一管理员、同一组筛选（状态、天数、编号，不含 offset/limit/focus）10 分钟内只写一条，翻页不重复写。"""
     safety_store.cleanup_quietly()                      # 读取列表时也顺带做到期清理（每天最多一次）
     try:
         found = safety_store.list_blocks(status=status, days=days, ref=ref)
@@ -2729,10 +2749,14 @@ def admin_safety_blocks(status: Optional[Literal["blocked", "released"]] = None,
         rows = [_safety_row(r) for r in found[offset:offset + limit]]
     except OSError as e:
         raise _safety_storage_error(e)
-    if not page_turn:
-        _safety_audit(user, "view_safety_blocks", None, None,
-                      {"status": status, "days": days, "ref": ref, "focus": focus, "n": total,
-                       "offset": offset, "limit": limit})
+    if _safety_view_due(user["id"], (status, days, ref)):
+        try:
+            _safety_audit(user, "view_safety_blocks", None, None,
+                          {"status": status, "days": days, "ref": ref, "focus": focus, "n": total,
+                           "offset": offset, "limit": limit})
+        except HTTPException:
+            _safety_view_forget(user["id"], (status, days, ref))     # 审计没写进去：不算已审计，下次照写
+            raise
     return {"blocks": _with_username(rows, "last_user_id"), "total": total, "offset": offset, "limit": limit}
 
 

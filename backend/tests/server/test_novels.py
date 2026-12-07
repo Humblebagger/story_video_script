@@ -202,7 +202,9 @@ def codes_and_api(app_mod, HTTPException) -> None:
     real_load, real_fly = rs.load, rs.any_in_flight
     rs.load, rs.any_in_flight = (lambda d: {"x": 1}), (lambda s: True)
     try:
-        e = must_raise(novels.Busy, novels.delete_version, uid, nid, c2, "s4")
+        called = []
+        e = must_raise(novels.Busy, novels.delete_version, uid, nid, c2, "s4", before_delete=lambda: called.append(1))
+        assert called == [], "校验没过：清理回调不执行"
         assert e.code == "chapter.version.busy" and isinstance(e, novels.NovelError)
     finally:
         rs.load, rs.any_in_flight = real_load, real_fly
