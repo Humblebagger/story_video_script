@@ -1243,7 +1243,8 @@ def _render_submitted(root, s: dict, clip: dict) -> None:
 
 
 def _render_safety(root, s: dict, clip: dict) -> str:
-    """出片线程提交前的内容检查：只查缓存与词表；还没有结论的交给 safety 的线程池，本轮等。
+    """出片线程提交前的内容检查：lookup 只查结论缓存；还没有结论的（含词表命中的，词表只是线索）交给 safety 的线程池
+    由分类器裁决，本轮等。
     文本用会话里存的提示词（段），或自由节点的正文加它引用的各资产名称（与请求里追加的参考行同一拼法）。
     自由节点通过时返回 ("pass", 资产 id → 名称)：组装请求只用这份检查过的名称。"""
     o = s["owner"]

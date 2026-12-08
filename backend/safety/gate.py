@@ -1,7 +1,8 @@
-"""内容检查的判定入口（spec §2.5）。统一顺序：结论缓存（含放行）→ 词表 → 模型分类。
+"""内容检查的判定入口（spec §2.5）。统一顺序：结论缓存（含放行）→ 模型分类；词表命中只是线索，交给模型裁决，
+模型超时、报错或拒答时才按词表兜底拦截（兜底结论不缓存）。
 
 check_sync：转换任务、合成任务用（已在后台线程，允许等几秒）。
-lookup + classify_async：出片线程用——tick 里只查缓存与词表，要调模型的交给本模块自己的线程池。
+lookup + classify_async：出片线程用——tick 里只查缓存，要调模型的交给本模块自己的线程池。
 环境变量 STORYBOARD_SAFETY=0 整体关闭（缺省开启）。
 """
 import itertools
@@ -238,8 +239,8 @@ def forget(waiter, prefix: bool = False) -> None:
 
 
 def lookup(text, ctx: dict, waiter=None):
-    """先查这个等待者的临时结论（读一次即清，超过有效期当作没有），再查缓存与词表（毫秒级）：
-    ("pass",) / ("block", 编号, 类别) / ("unavailable",)；还不知道返回 None。
+    """先查这个等待者的临时结论（读一次即清，超过有效期当作没有），再只查结论缓存（毫秒级；不扫词表、不调模型）：
+    ("pass",) / ("block", 编号, 类别) / ("unavailable",)；还不知道返回 None（词表命中的文本也在此列，交 classify_async 由模型裁决）。
     waiter：稳定的等待者键（出片线程用 (用户, 小说, 章节, 版本, 片段)）；不传则所有匿名调用方共用一个键。"""
     body = normalize(text)
     if not enabled() or not body:

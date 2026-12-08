@@ -40,7 +40,7 @@ class Runner:
         """request_builder(root, session, item) → (ClipRequest, 实际首帧来源)；item 是剧本段或自由节点。
         分镜改了抛 compose.Stale；自由节点复查不过抛 compose.FreeInvalid。
         safety_check(root, session, item) → "pass" | "wait"；拦截或暂时无法检查时抛带代码的 UserError。
-        它只能做毫秒级的查询（缓存、词表），要调模型的由它自己排到别的线程，这里下一轮再问。
+        它只能做毫秒级的查询（只查结论缓存；词表命中只是线索，交给分类器裁决），要调模型的由它自己排到别的线程，这里下一轮再问。
         on_submitted(root, session, item)：一段或一个自由节点提交成功、任务号写回之后调一次（偏好计数用）。
         它抛的异常只记日志，不影响本轮与并发计数；不在生命周期锁内调。"""
         self.request_builder = request_builder

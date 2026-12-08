@@ -182,7 +182,7 @@ python3 adapters/seedance.py examples/example_storyboard_suspense.json --out out
 
 - [x] 前后端分仓：`backend/`（Python 流水线 + 服务）与 `frontend/`（React + TS 界面）各自独立部署。前端定位是 IR 的**审阅器**而非剪辑器——分镜按集折叠并铺出 BGM 情绪曲线、资产卡集中展示外貌（镜头层只写引用）、原文溯源页逐句标注引用镜头与旁白归属且未覆盖句标红，把「每句可溯源」这个核心主张变成可当场查证的界面。服务端补 CORS（`STORYBOARD_CORS_ORIGINS` 收紧白名单）
 
-- [x] 转换历史落盘与跨章资产复用：完成的转换写入 `backend/runs/*.json`（进程重启不丢，`GET /history` 等接口取用），转换慢又花钱，产物不该只活在内存里；`convert_text(seed_assets=...)` 让**首批**即带【已有资产库】，续写同一部小说的下一章时沿用已有 C/S/P/A 卡的 ID 与描述——把资产引用制的防漂移能力从批间延伸到章间
+- [x] 转换历史落盘与跨章资产复用：完成的转换落盘为各章的版本（`users/<uid>/novels/<nid>/chapters/<cid>/versions/`，进程重启不丢；早期的 `backend/runs/*.json` 与 `GET /history` 已由小说 / 章节 / 版本接口取代，`runs/` 只作首次访问时的一次性迁移来源），转换慢又花钱，产物不该只活在内存里；`convert_text(seed_assets=...)` 让**首批**即带【已有资产库】，续写同一部小说的下一章时沿用已有 C/S/P/A 卡的 ID 与描述——把资产引用制的防漂移能力从批间延伸到章间
 - [x] 分镜与资产卡人工编辑：呈现层字段（分镜的景别/运镜/时长/画面描述/氛围/音效/转场/角色表演/台词情绪，资产卡的名称/别名/外貌/服装/状态/描述）可改；原文 units 文本、`source.unit_refs`、`derivation`、台词与旁白文本、以及被跨引用的各级 ID（资产 ID、`outfits[].id`、`states[].id`）锁死。边界即产品主张——编辑权只开在「呈现属于系统」那一侧。前端测试对《药》全文施加编辑后交由**真实的 lint + 保真校验器**复核，确保改完仍是合法可溯源的 IR
 
 - [x] 失败可诊断：每次生成未通过时，把校验/质量门报告**逐行打进日志流**（超 60 行截断并给出完整报告落盘路径）。此前日志只说「未通过校验」，报告仅存在于用户看不到的工作目录里——等于没说
@@ -190,7 +190,7 @@ python3 adapters/seedance.py examples/example_storyboard_suspense.json --out out
 - [x] 章节自动识别与分段选取：支持 `第N章/回/节/卷`、`Chapter N`、`1. 标题`、独占一行的汉字序号（《药》即此形态）四类标题模式，取命中数 ≥2 且优先级最高的一套——宁可识别不出（回退全文/自定义），也不把正文句子误判成标题。可按章节多选、切前/后半章（切点落在段落边界）、或按自然段自定义范围
 
 - [x] **可验证的确定性审查链路**：把「范围」和「评分」这两件事从模型手里收回程序。切句与编号在调 LLM 之前由 `pipeline/source_units.py` 确定性完成，模型只能引用不能改写（改一个字就是 `SOURCE-FROZEN-002` critical）；校验结果从人读字符串升级为带 `rule_id / severity / object_path(JSON Pointer) / unit_refs / evidence_quote / expected / actual` 的结构化 Finding；校验失败后的重试改走**受限工具集**——四个只读工具（`source_read` / `asset_get` / `validation_list` / `coverage_query`）加一个 `json_patch`，补丁路径白名单锁死 `/meta`、`/coverage`、`/source/units/*/(id|text|para)`，模型改不动它自己的证据；`coverage` 与评审 `overall` 一律**服务端重算后覆写**，声明值与实算不符本身记一条 Finding。每次转换落一份清单（输入哈希、每批 offset+sha、提示词/schema/model/temperature 的契约哈希、逐次尝试的 mode/status/tools/usage、产物 `artifact_sha256`）
-- [x] 验证结果贯通到界面与命令行：`PUT /history/{id}` 整份复验，不合格标 `draft_invalid` 但**照样保存**（不丢用户的工作），前端当场摊开 Finding 并把 JSON Pointer 翻成集号镜号；`/render/plan` 验证不过直接 422，拦在付费渲染之前，拦截原因逐条可读（此前结构化 detail 会退化成 `[object Object]`）。`python3 -m pipeline verify` 对已落盘产物重新独立验证并核对契约漂移——清单此前只写不读，提示词改版后回头编辑旧产物是在静默混用两套契约
+- [x] 验证结果贯通到界面与命令行：版本保存时整份复验，不合格标 `draft_invalid` 但**照样保存**（不丢用户的工作），前端当场摊开 Finding 并把 JSON Pointer 翻成集号镜号；`/render/plan` 验证不过直接 422，拦在付费渲染之前，拦截原因逐条可读（此前结构化 detail 会退化成 `[object Object]`）。`python3 -m pipeline verify` 对已落盘产物重新独立验证并核对契约漂移——清单此前只写不读，提示词改版后回头编辑旧产物是在静默混用两套契约
 - [x] 讲述顺序与口径一致性：`ORDER-001` 拦镜头回跳（原有规则只看单镜头内部相不相邻，管不到镜头之间，第 3 镜引 u0050、第 4 镜引 u0010 以前完全合法）；覆盖率的三处实现（`verification.py` / `lint_storyboard.py` / `merge_storyboard.py`）由测试钉在一起——3 份归档 × 2 种旁白模式必须同结果，否则某天两个数对不上而没人知道该信谁
 - [x] token 用量按尝试归账（`STORYBOARD_REPAIR_MODE=patch|rewrite` 可切回改造前的整份重写路径做 A/B）——「受限补丁比整份重写省」在此之前只是结构推断，没有实测支撑
 - [x] **降成本**：程序能算对的呈现层字段不再交给模型返工——`music.curve` 写成序号的镜头引用在校验前换成镜头 ID，念不完旁白/台词的镜头时长由程序拉长（0.5s 取整、封顶 15s，`STORYBOARD_AUTO_FIT_DURATION=0` 关闭），封顶后仍念不完的才回喂要求拆镜；修复轮单次输出设独立上限（`STORYBOARD_REPAIR_MAX_TOKENS`，默认 8000），补丁撞上限不应用、打回要求拆小。《药》全文同参数实测：调用 13→8 次、输出 token 118.5k→63.8k、耗时 343s→225s，质量警告 1→0
@@ -209,4 +209,4 @@ python3 adapters/seedance.py examples/example_storyboard_suspense.json --out out
 | 模型丢失原文中的 U+200B，保真反复失败 | 入口归一化（剔除零宽噪声后再进流水线） |
 | 服务端流式响应中途断连，任务崩溃 | LLM 传输层指数退避重试 |
 
-**产品边界**：本项目的交付物是分镜 JSON 这份中间表示本身——信息完整（资产/镜头/台词/旁白/溯源）、结构合法、机器可校验。下游用剪辑器还是 AI 生视频应用消费它，不在本项目范围内；`backend/adapters/seedance.py` 仅作为"IR 可被下游直接消费"的参考实现保留，不再扩展适配器矩阵。`frontend/` 是这份 IR 的转换台与审阅器，同样不越界做剪辑功能。
+**产品边界**：IR（分镜 JSON）仍是核心交付物——信息完整（资产/镜头/台词/旁白/溯源）、结构合法、机器可校验。在此之上项目已往下游延伸：接入视频生成厂商出片（按段提交、轮询、选定尝试，支持自由节点），合成配音与 BGM 混音、字幕，并可导出 FCPXML 交给剪辑软件继续精修；另有内容检查、偏好记忆和助手面板。`backend/adapters/seedance.py` 仍是 IR 被下游直接消费的参考实现，不再扩展适配器矩阵。`frontend/` 是转换台、审阅器与出片画布，不做逐帧的剪辑工作，精修交给 FCPXML 导出后的剪辑软件。

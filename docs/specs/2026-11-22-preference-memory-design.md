@@ -63,7 +63,7 @@
   - 删小说时，这个目录随 `rmtree` 一起清除。
 - **用户层**：`users/<uid>/preference.json`。
 - **加锁与写法**：
-  - `pipeline/preference_store.py`（或 `server/preference.py`）用模块级锁统管读改写、追加和清空；
+  - `server/preference_store.py`用模块级锁统管读改写、追加和清空；
   - 状态文件原子写；
   - 追加写沿用 `usage.ensure_line_start` 的写法。
 

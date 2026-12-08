@@ -55,8 +55,10 @@ def build_chat_model(settings: Settings) -> BaseChatModel
 ```
 
 返回配好 `model` / `max_tokens` / `temperature` / `base_url` / `thinking` 的
-`ChatAnthropic`，外面套 `.with_retry()` 承接瞬时传输故障
-（`APIConnectionError` / `InternalServerError` / `RateLimitError` / `httpx.HTTPError`），
+`ChatAnthropic`（裸模型，不在这里套重试）。重试在 `ChatInvoker._runnable` 里：
+先 `bind_tools`（有工具时）与 `bind(max_tokens=…)`，再把调用包成 `RunnableLambda` 后 `.with_retry()`
+（顺序不能反：`with_retry` 返回的 `RunnableRetry` 上没有 `bind_tools`），承接瞬时传输故障
+（`APIConnectionError` / `InternalServerError` / `RateLimitError` / `httpx.HTTPError`，流式中途断连也算），
 重试次数取 `settings.transport_retries`，指数退避。
 
 system 提示词的 `cache_control: ephemeral` 缓存标记通过 `SystemMessage` 的
@@ -205,7 +207,7 @@ doc, batch_warnings = run_batch_graph(graph, state_in)
 
 1. `brew install python@3.12`
 2. 重建 `backend/.venv`（当前为 3.9.6，LangChain 1.x 跑不起来）
-3. `backend/requirements.txt` 追加 `langchain`、`langchain-anthropic`、`langgraph`
+3. `backend/requirements.txt` 追加 `langchain-anthropic`、`langgraph`（实际还有 `langgraph-checkpoint-sqlite`；没有单独的 `langchain` 依赖，它由 `langchain-anthropic` 带入）
 4. `Dockerfile` 不改（已是 `python:3.12-slim`）
 
 ## 9. 验收标准
