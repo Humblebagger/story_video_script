@@ -742,7 +742,8 @@ def _injected_items(params: ConvertParams, seed: Optional[dict],
                     context: novel_memory.NovelContext) -> list:
     """转换时随原文一起送给模型的、用户能手写的文字，按条返回：制作参数里的全部文字
     （作品标题、章节标题、风格前缀、色调等，服务端不限定取值，一律当自由文本）、梗概、每张资产卡、
-    每章标题与摘要、人物名与状态备注及所在章节标题、每条创作限制。
+    每章标题与摘要、人物名与状态备注及所在章节标题、每条创作限制、两层偏好里注入转换提示词的文字
+    （关着或为空不送；不含视频画面短句，那段只在保存时检查）。平时命中缓存、零成本；策略版本升级后旧偏好文字会重新被查。
     与 pipeline/prompt.py 的【制作参数】、novel_memory 的注入块保持同步。"""
     items = [str(getattr(params, f.name) or "") for f in dataclasses.fields(params)]
     items += [context.outline or ""]
@@ -757,6 +758,7 @@ def _injected_items(params: ConvertParams, seed: Optional[dict],
         items += [str(e.get("detail") or ""), str(since.get("chapter_title") or ""), str(since.get("unit_ref") or "")]
     for c in context.constraints:
         items += [str(c.get("text") or ""), str(c.get("negative_prompt") or "")]
+    items += [context.user_pref or "", context.novel_pref or ""]
     return [i.strip() for i in items if i and i.strip()]
 
 
