@@ -169,7 +169,7 @@ def main() -> int:
     print("8. 注入项清单覆盖 ✓")
 
     # 9. 偏好文字（保存时已放行、之后策略升级等情形）转换时重新检查：判拦则拦在 convert 阶段；关着不送检
-    from server import preference_store
+    from server import preference_jobs, preference_store
     preference_store.update(A["id"], nid, lambda s: s.update(script="画面要禁写风格", enabled=True))
     n, seen = len(converted), len(CLASSIFIED)
     _c, _v, job = run("她推开窗。", "九")
@@ -182,6 +182,8 @@ def main() -> int:
     assert not any("禁写" in c for c in CLASSIFIED[seen:]), "偏好关着不应送检"
     preference_store.update(A["id"], nid, lambda s: s.update(script="", enabled=True))
     print("9. 偏好文字检查 ✓")
+    app_mod._executor.shutdown(wait=True)        # 收尾：等章后整理与偏好整理线程写完，再清临时目录
+    preference_jobs._pool.shutdown(wait=True)
 
     print("\nALL PASS")
     return 0
